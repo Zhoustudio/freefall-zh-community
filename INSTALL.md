@@ -2,6 +2,12 @@
 
 适用：Apple Silicon Mac，macOS 14 或更高；需要已安装 Apple Command Line Tools (swift)。没有时由本人通过 macOS 正常安装，脚本不会静默安装工具、修改安全权限或使用 sudo。
 
+## 最便捷：下载已验收的 macOS DMG（如该版本提供）
+
+在 [Releases](https://github.com/Zhoustudio/freefall-zh-community/releases) 下载 `Freefall-ZH-macOS-arm64.dmg` 与 `SHA256SUMS`，在下载目录使用 `shasum -a 256 -c SHA256SUMS` 核验。双击 DMG；保留原 Freefall 副本且确认退出旧版后，将 Freefall.app 拖到应用程序文件夹。此社区包采用 ad-hoc 签名，尚未通过 Apple Developer ID 公证；必要时由你本人按 macOS 正常流程判断信任，不关闭 Gatekeeper 或绕过系统安全警告。首次配置仍需要你自己的账户和权限。若系统不允许运行，请使用下方源码部署路线或等待可验证的发行。
+
+## 从源码构建（无需预编译社区包）
+
 1. 从本仓库 Releases 选择固定的社区源代码版本并下载，解压后进入该目录。不要使用未经确认的分支或直接执行网络下载脚本。
 2. 在终端运行：
 

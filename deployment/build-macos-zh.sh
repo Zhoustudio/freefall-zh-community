@@ -72,6 +72,7 @@ done
 cp -X "$ROOT/src/freefall/update_keys.json" "$PKG/update_keys.json"
 cp -X "$ROOT/LICENSE" "$STAGE/Contents/Resources/LICENSE"
 cp -X "$ROOT/NOTICE.md" "$STAGE/Contents/Resources/NOTICE.md"
+cp -X "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/Contents/Resources/THIRD_PARTY_NOTICES.md"
 # Per-device local certificate, using upstream's dedicated-keychain implementation.
 # The private key and password remain on this device. Restore the search list.
 case "${FREEFALL_SIGNING_MODE:-adhoc}" in

@@ -5,10 +5,10 @@
 本版本基于上游 v0.3.0，保留原设计与 MIT 许可，包含简体中文界面、普通话指令、书面任务回馈、任务历史和 Rex 本机入口、日期控件及复杂任务的有界改进。完整功能效果取决于模型、系统权限和目标应用，不保证达到 Skydive 或最新版上游的所有能力。
 
 ## 安装
-阅读 [INSTALL.md](INSTALL.md)。目前面向 Apple Silicon、macOS 14+。源代码部署从固定上游 DMG 校验后编译，所有登录、权限及模型配置均由每个使用者在自己的设备上完成。Windows 与 Intel Mac 不属于本次已验收的发行范围。
+[下载社区版 Releases](https://github.com/Zhoustudio/freefall-zh-community/releases)，阅读 [INSTALL.md](INSTALL.md) 并核对校验值。目前面向 Apple Silicon、macOS 14+。源代码部署从固定上游 DMG 校验后编译，所有登录、权限及模型配置均由每个使用者在自己的设备上完成。Windows 与 Intel Mac 不属于本次已验收的发行范围。
 
 ## 版本与更新
-本社区版保留上游 MIT 许可；源码基线、改进和公开清理记录见 [NOTICE.md](NOTICE.md) 和 [CHANGELOG.md](CHANGELOG.md)。原始上游发布及后续官方版本请见 [官方仓库](https://github.com/walidboulanouar/freefall)。
+本社区版保留上游 MIT 许可；源码基线、改进和公开清理记录见 [NOTICE.md](NOTICE.md) 和 [CHANGELOG.md](CHANGELOG.md)。维护流程见 [RELEASE_PROCESS.md](RELEASE_PROCESS.md)。原始上游发布及后续官方版本请见 [官方仓库](https://github.com/walidboulanouar/freefall)。
 社区版与官方版更新渠道相互独立。当前没有配置社区签名更新密钥，因此只接受手动核对版本和重新构建，不能自动安装未验证更新。
 
 ## 安全与隐私
