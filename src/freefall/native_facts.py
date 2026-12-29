@@ -39,11 +39,21 @@ def read(kind):
     if kind == "battery":
         raw = _run(["/usr/bin/pmset", "-g", "batt"])
         # Internal battery only. Do not confuse external UPS or accessories.
-        found = re.search(r"(?m)^\s*-?InternalBattery[^\n]*?\b(\d{1,3})%;\s*([^;\n]+)", raw)
+        found = re.search(r"(?m)^\s*-?InternalBattery[^\n]*?\b(\d{1,3})%;\s*([^\n]+)", raw)
         if not found or not 0 <= int(found[1]) <= 100:
             raise ValueError("系统未报告本机电池百分比")
+        details = found[2].strip().lower()
+        if re.search(r"\bpresent:\s*false\b", details):
+            raise ValueError("系统未报告本机电池百分比")
+        fields = [part.strip() for part in re.sub(r"\s+present:\s*true\s*$", "", details).split(";")]
+        charge = fields[0]
+        # New macOS pmset reports the AC attachment as a separate field,
+        # e.g. "AC attached; not charging present: true". The charger
+        # attachment alone is not evidence of charging.
+        if charge == "ac attached":
+            charge = fields[1] if len(fields) > 1 else ""
         status = {"charging":"正在充电", "discharging":"正在使用电池", "charged":"已充满",
-                  "not charging":"未充电", "finishing charge":"接近充满"}.get(found[2].strip().lower())
+                  "not charging":"未充电", "finishing charge":"接近充满"}.get(charge)
         if status is None:
             raise ValueError("系统未报告可识别的充电状态")
         return f"本机电量 {found[1]}%，{status}。", "macOS 电源状态（pmset）"

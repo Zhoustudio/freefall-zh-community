@@ -40,7 +40,18 @@ class FastFactTests(unittest.IsolatedAsyncioTestCase):
     def test_battery_parsing(self):
         with patch.object(native_facts,"_run",return_value="Now drawing from AC Power\n -InternalBattery-0 (id=123) 49%; charging; 1:13 remaining present: true\n"):
             self.assertEqual(native_facts.read("battery")[0],"本机电量 49%，正在充电。")
-        for raw in ("", "UPS 99%; charging;", " -InternalBattery-0 101%; charged;"):
+        for labels, expected in (
+            ("AC attached; not charging present: true", "未充电"),
+            ("AC attached; charging present: true", "正在充电"),
+            ("AC attached; charged; 0:00 remaining present: true", "已充满"),
+            ("not charging; present: true", "未充电"),
+        ):
+            with patch.object(native_facts, "_run", return_value=f"Now drawing from AC Power\n -InternalBattery-0 80%; {labels}\n"):
+                self.assertEqual(native_facts.read("battery")[0], f"本机电量 80%，{expected}。")
+        for raw in ("", "UPS 99%; charging;", " -InternalBattery-0 101%; charged;",
+                    " -InternalBattery-0 80%; AC attached; unknown present: true",
+                    " -InternalBattery-0 80%; charging present: false",
+                    " -InternalBattery-0 80%; AC attached;"):
             with patch.object(native_facts,"_run",return_value=raw), self.assertRaises(ValueError):
                 native_facts.read("battery")
 

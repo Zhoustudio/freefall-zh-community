@@ -32,3 +32,5 @@ local-acceptance/evidence/
 *.zip
 *.app/
 local-acceptance/
+
+.audit-home/
