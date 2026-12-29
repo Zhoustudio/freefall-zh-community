@@ -21,7 +21,7 @@
 | DMG | 只读挂载，映像校验、深层代码签名验证和源文件比对通过 |
 | macOS 签名 | 临时 ad-hoc 签名，无 Apple Developer ID、公证及跨设备信任保证 |
 
-45项跳过主要是 Windows/Linux 专有运行环境、PowerShell、ShellCheck 未安装或上游私有开发仓文档/脚本未包含于公开快照。不把这些项目宣称为已通过。未验收其他真实Mac、新系统权限流程、真实第三方账号、真实模型及所有网页任务。Windows、Linux、Intel Mac 暂不提供本社区版已验收安装包。
+45项跳过主要是 Windows/Linux 专有运行环境、PowerShell、ShellCheck 未安装或上游私有开发仓文档/脚本未包含于公开快照。不把这些项目宣称为已通过。未验收其他真实Mac、新系统权限流程、真实第三方账号、真实模型及所有网页任务。本节的历史 Mac 验收不包含 Windows、Linux 或 Intel Mac；Windows 预览的独立证据见下方追加记录。
 
 实际 DMG SHA-256：`e63096f02aa6cf4738b7b0e038b30818c29555631c20299815cb2b054c6be963`。请与发布页 `SHA256SUMS` 比对。
 
@@ -35,3 +35,10 @@
 ## 使用者须知
 
 屏幕识别和辅助功能权限本质敏感。仅对可信应用授权，按自身选择的模式和模型理解数据可能传输至模型服务；不要复制他人的 API 密钥、登录凭据、私有签名或个人配置，不禁用系统安全机制。遇到不可信来源、签名提示或异常行为应停止。本次审查不是第三方独立渗透测试、形式化验证或保证绝无后门。
+
+
+## Windows x64 社区预览追加审查（2026-12-29）
+
+独立源提交 `bbe7f035a17cc4876990ebf15d902bccdab7c9b2`，发行 `v0.3.1-zh-community.windows-preview.1`。官方 Windows-2025 runner 的 [run 52562519047](https://github.com/Zhoustudio/freefall-zh-community/actions/runs/52562519047) 成功：13项启动器、153项 Rust 回归、36项依赖哈希锁，通过MSI数据库检查、安装/导入、严格 owner 握手、中文离线任务回馈和卸载。首轮出现的三项 CP1252 编码问题在新提交中修复并复验。安装包 SHA-256 `3cd431822fa4a2ee7295f67bccddf42d56059d003dfadea1e72f6f9d4a9cb998` 已与 Actions 产物及公开发行独立核对。
+
+此 Windows 安装包为未 Authenticode 签名的**预览**，不含私人凭据，不依赖维护者账户；诚实区分模拟和实际操作。Windows 物理电脑上的真实 UIA/录屏/输入、真实模型调用、Smart App Control 与不同系统的兼容性尚未验收。未在其他设备上验收的功能不视为通过，不保证与 macOS 等价。独立安装目录、原生 owner 检查、固定依赖与原来安全边界保留。若系统拒绝，请停止，不关闭系统保护。
