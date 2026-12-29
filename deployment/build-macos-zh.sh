@@ -62,7 +62,7 @@ cp -X "$ROOT"/app/Resources/zh-Hans.lproj/*.strings "$STAGE/Contents/Resources/z
 plutil -lint "$STAGE/Contents/Info.plist" >/dev/null
 PYTHON="$STAGE/Contents/Resources/brain/python/bin/python3.13"
 PKG="$STAGE/Contents/Resources/brain/python/lib/python3.13/site-packages/freefall"
-for rel in server/dispatch.py server/session.py server/continuation.py brain/prompt.py brain/loop.py brain/progress_budget.py safety/gate.py instant.py native_facts.py update.py; do
+for rel in server/dispatch.py server/session.py server/continuation.py brain/prompt.py brain/loop.py brain/progress_budget.py safety/gate.py instant.py native_facts.py update.py cli.py; do
   cp -X "$ROOT/src/freefall/$rel" "$PKG/$rel"
   "$PYTHON" -BI -c 'import py_compile,sys; py_compile.compile(sys.argv[1],doraise=True,invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)' "$PKG/$rel"
 done
