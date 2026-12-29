@@ -32,7 +32,7 @@ grep -q '19 / 19 passed' "$OUT/date-segment.log"
 grep -q '6 / 6 passed' "$OUT/shortcut.log"
 # Exercise the newly added bounded native date-adjustment implementation,
 # not just the old numeric parser. The local fixture links the same source.
-swiftc "$ROOT/app/Sources/FreefallCore/DateSegmentInput.swift" "$ROOT/deployment/regression/date-adjustment.swift" -o "$OUT/date-adjustment"
+swiftc "$ROOT/app/Sources/FreefallCore/DateSegmentInput.swift" "$ROOT/deployment/regression/date-adjustment/main.swift" -o "$OUT/date-adjustment"
 "$OUT/date-adjustment" | tee "$OUT/date-adjustment.log"
 grep -q 'DATE-ADJUSTMENT 27/27 PASS' "$OUT/date-adjustment.log"
 FREEFALL_DIST_SUBDIR="$REV" bash deployment/build-macos-zh.sh "$@" 2>&1 | tee "$OUT/build.log"
