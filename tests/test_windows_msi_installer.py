@@ -167,7 +167,7 @@ def test_custom_msi_stages_chinese_entry_and_preserves_isolated_python():
     # The original upstream launcher remains the baseline fixture below.
     # The Chinese MSI explicitly replaces its staged copy.
     zh = (PKG / "freefall-zh.cmd").read_text(encoding="ascii")
-    assert '"%~dp0brain\\python\\python.exe" -I -B "%~dp0freefall-zh.py"' in zh
+    assert '"%~dp0brain\\python\\python.exe" -I -B -X utf8 "%~dp0freefall-zh.py"' in zh
     assert "EnableExtensions DisableDelayedExpansion" in zh
     assert "set \"ERRORLEVEL=\"" in zh
     assert "ExecutionPolicy" not in zh and "--yes" not in zh

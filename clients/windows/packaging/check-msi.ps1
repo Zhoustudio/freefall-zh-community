@@ -106,8 +106,16 @@ assert zh.run_task(root, zh.OFFLINE, fake=True) == 0
 assert zh.run_task(root, zh.OFFLINE, fake=True, task="中文离线模拟；禁止接触真实电脑。") == 0
 print("installed offline owner handshake and synthetic task: PASS")
 '@
-$SmokeOutput = & $Python -I -B -c $Smoke (Join-Path $InstallDir "freefall-zh.py") | Out-String
-$SmokeExit = $LASTEXITCODE
+# PowerShell's pipe must decode the UTF-8 emitted by the Python and Rust
+# subprocesses, even when this runner's locale uses a legacy code page.
+$OldConsoleEncoding = [Console]::OutputEncoding
+try {
+  [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+  $SmokeOutput = & $Python -I -B -X utf8 -c $Smoke (Join-Path $InstallDir "freefall-zh.py") | Out-String
+  $SmokeExit = $LASTEXITCODE
+} finally {
+  [Console]::OutputEncoding = $OldConsoleEncoding
+}
 Write-Host $SmokeOutput
 if ($SmokeExit -ne 0 -or $SmokeOutput -notmatch "任务书面回馈" -or $SmokeOutput -notmatch "模拟完成") { throw "installed offline smoke or written receipt failed" }
 

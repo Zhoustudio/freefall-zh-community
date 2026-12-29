@@ -35,6 +35,18 @@ TARGET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 AMBIGUOUS = {"windowsterminal", "applicationframehost", "cmd", "powershell", "pwsh", "conhost"}
 
 
+def configure_output() -> None:
+    """One UTF-8 text contract for the console and its redirected output.
+
+    Windows Python's redirected streams may default to CP1252 even when
+    the Windows console itself is UTF-8. -I also ignores PYTHONUTF8.
+    In-process callers (including the installed smoke) need the same contract.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and getattr(stream, "encoding", None) != "utf-8":
+            stream.reconfigure(encoding="utf-8")
+
+
 def checked_target(raw: str) -> str:
     target = raw.strip()
     if not TARGET.fullmatch(target):
@@ -140,6 +152,7 @@ def ready(process: subprocess.Popen, port: int, seconds: int = 60) -> None:
 
 def run_task(root: Path, provider: str, *, task: str | None = None, mode: str = "dry-run",
              target: str | None = None, fake: bool = False, key: str = "", official_demo: bool = False, seconds: int = 900) -> int:
+    configure_output()
     # Stock MSI cannot ensure owner-only reconnects for a real run. It is
     # supported as an offline preview, never a real task in this wrapper.
     if official_demo and (provider != OFFLINE or not fake):
@@ -159,7 +172,7 @@ def run_task(root: Path, provider: str, *, task: str | None = None, mode: str = 
         config = local / "private.toml"
         config.write_text(config_text(provider, local / "state"), encoding="utf-8")
         brain_args = [
-            str(python), "-I", "-B", "-m", "freefall.cli", "serve",
+            str(python), "-I", "-B", "-X", "utf8", "-m", "freefall.cli", "serve",
             "--host", "127.0.0.1", "--port", str(port),
             "--only-named-hosted", "--config", str(config),
         ]
@@ -284,6 +297,7 @@ def menu(root: Path, official_demo: bool) -> int:
 
 
 def main() -> int:
+    configure_output()
     parser = argparse.ArgumentParser(description="Freefall 中文 Windows 预览")
     parser.add_argument("--official-demo", action="store_true", help="官方原版安装包，仅离线测试")
     parser.add_argument("--self-test", action="store_true", help="仅运行身份验证连接检查，不截图")

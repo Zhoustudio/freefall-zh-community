@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import sys
 from pathlib import Path
 import subprocess
 import tomllib
@@ -22,15 +24,15 @@ class LauncherTests(unittest.TestCase):
     def test_packaging_integrates_chinese_entry_and_pins_official_msi(self):
         here = Path(__file__).resolve().parent
         root = here.parents[2]
-        build = (here / "build-msi.ps1").read_text()
-        check = (here / "check-msi.ps1").read_text()
+        build = (here / "build-msi.ps1").read_text(encoding="utf-8")
+        check = (here / "check-msi.ps1").read_text(encoding="utf-8")
         launch = (here / "freefall-zh.cmd").read_text(encoding="ascii")
-        preview = (root / "windows-preview" / "Install-OfficialPreview.ps1").read_text()
+        preview = (root / "windows-preview" / "Install-OfficialPreview.ps1").read_text(encoding="utf-8")
         self.assertIn('ReadAllText((Join-Path $Here "freefall-zh.cmd"))', build)
         self.assertIn('WriteAllText((Join-Path $Stage "freefall.cmd"), ($ZhCmd', build)
         self.assertIn('Copy-Item -LiteralPath (Join-Path $Here "freefall-zh.py")', build)
         self.assertIn('Chinese menu is not the installed entry point', check)
-        self.assertIn(' -I -B "%~dp0freefall-zh.py"', launch)
+        self.assertIn(' -I -B -X utf8 "%~dp0freefall-zh.py"', launch)
         self.assertNotIn("ExecutionPolicy", launch)
         self.assertNotIn("--yes", launch)
         self.assertIn("3d8e58fe9de50db96f83176f8855cac56ed002b3a0c885660820832f03c96da9", preview)
@@ -162,6 +164,18 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(len(calls),2)
         self.assertNotIn("--text",calls[0].args[0])
         self.assertIn("--text",calls[1].args[0])
+
+    def test_windows_legacy_stdout_preserves_mandarin_after_owner_proof(self):
+        raw = io.BytesIO()
+        out = io.TextIOWrapper(raw, encoding="cp1252")
+        with patch.object(sys, "stdout", out):
+            result, error, calls = self.mock_run(PROOF, 0)
+        self.assertEqual(result, 0)
+        self.assertIsNone(error)
+        self.assertEqual(len(calls), 2)
+        out.flush()
+        self.assertEqual(out.encoding, "utf-8")
+        self.assertIn("本地引擎身份核验完成，尚未发送屏幕。", raw.getvalue().decode("utf-8", errors="strict"))
 
     def test_api_key_only_reaches_brain_not_native_clients(self):
         result,error,calls = self.mock_run(PROOF,0,provider=ZH.DEEPSEEK)

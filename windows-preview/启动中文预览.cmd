@@ -5,7 +5,7 @@ set "ERRORLEVEL="
 chcp 65001 >nul
 set "PY=%ProgramFiles%\Freefall\brain\python\python.exe"
 if not exist "%PY%" goto missing
-"%PY%" -I -B "%~dp0..\clients\windows\packaging\freefall-zh.py" --official-demo
+"%PY%" -I -B -X utf8 "%~dp0..\clients\windows\packaging\freefall-zh.py" --official-demo
 set "CODE=%errorlevel%"
 if not "%CODE%"=="0" pause
 exit /b %CODE%
