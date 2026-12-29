@@ -82,8 +82,14 @@ def test_local_actions_need_no_pin(gate, tmp_path):
     )
 
 
-def test_the_repo_workflows_pass_the_policy(gate):
-    assert gate.workflows() == []
+def test_the_repo_workflow_references_pass_the_policy_and_remain_inactive(gate):
+    references = ROOT / "deployment" / "reference" / "upstream-workflows"
+    files = sorted(references.glob("*.yml.txt"))
+    assert {f.name for f in files} == {"ci.yml.txt", "codeql.yml.txt", "release.yml.txt", "scorecard.yml.txt"}
+    assert not list((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    assert gate.workflows() == ["no workflows found in .github/workflows"]
+    for f in files:
+        assert gate.workflow_problems(f) == []
 
 
 def test_every_python_dependency_is_pinned_exactly(gate, tmp_path):

@@ -22,8 +22,9 @@ def test_a_port_outside_the_range_is_refused(port, capsys, tmp_path, monkeypatch
 
 def test_a_host_that_cannot_be_resolved_is_refused(capsys, tmp_path, monkeypatch):
     monkeypatch.setenv("FREEFALL_DATA_DIR", str(tmp_path / "data"))
-    rc = main(["serve", "--host", "not a host", "--port", "8765"])
+    # Port 0 avoids competing with a user's already-running Freefall server.
+    rc = main(["serve", "--host", "not a host", "--port", "0"])
     err = capsys.readouterr().err
     assert rc == 2
-    assert "cannot listen on not a host:8765" in err
+    assert "cannot listen on not a host:0" in err
     assert "Traceback" not in err

@@ -13,11 +13,10 @@ from freefall.server.session import Session
 
 
 def app_fields(mcp):
-    """An MCP task record (or list) as the app sees it: MCP adds `outcome`
-    (public #1164), task.updated does not."""
+    """The app omits unset outcomes; terminal outcomes match MCP exactly."""
     if isinstance(mcp, list):
         return [app_fields(t) for t in mcp]
-    return {k: v for k, v in mcp.items() if k != "outcome"}
+    return {k: v for k, v in mcp.items() if k != "outcome" or v is not None}
 
 
 @asynccontextmanager
