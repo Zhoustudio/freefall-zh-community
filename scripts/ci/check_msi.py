@@ -13,10 +13,10 @@ clean Windows does not have.
 what the sources say. It fails unless the package has:
   - the launchers, the client, the brain's python.exe and LICENSE.txt, at
     their paths under the install folder;
-  - the Start menu entry "Freefall" running freefall.cmd;
-  - bin\\ added to PATH;
+  - the Start menu entry "Freefall ZH Community" running freefall.cmd;
+  - no changes to global PATH;
   - the setup pages (license, progress, a last page naming the folder);
-  - the upgrade code of every earlier release, so it upgrades in place.
+  - a distinct community product identity and upgrade code.
 On Windows it reads the MSI through msi.dll; elsewhere through msiinfo
 (msitools).
 
@@ -34,15 +34,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-UPGRADE_CODE = "{8CE23E8A-4ACA-422D-93C7-FC73103F1D20}"
+UPGRADE_CODE = "{9B9EEBCD-C4AF-4B8E-BEF5-5F8B72BE4984}"
 # Paths under the install folder, compared without case.
 REQUIRED_FILES = (
     "freefall.cmd",
+    "freefall-zh.py",
     "freefall-brain.cmd",
     "bin\\freefall-brain.cmd",
     "bin\\freefall-windows.exe",
     "brain\\python\\python.exe",
     "LICENSE.txt",
+    "NOTICE.md",
+    "THIRD_PARTY_NOTICES.md",
 )
 # WixUI_Minimal: the license page first, then progress, then the last page.
 REQUIRED_DIALOGS = ("WelcomeEulaDlg", "ProgressDlg", "ExitDialog")
@@ -206,17 +209,17 @@ def problems(tables: dict[str, Table]) -> list[str]:
             s
             for s in tables["Shortcut"]
             if s.get("Directory_") == "ProgramMenuFolder"
-            and _long(s.get("Name", "")) == "Freefall"
+            and _long(s.get("Name", "")) == "Freefall ZH Community"
             and s.get("Target", "").lower() in targets
         ]
         if not entry:
-            out.append("Shortcut table: no Start menu entry Freefall running freefall.cmd")
+            out.append("Shortcut table: no Start menu entry Freefall ZH Community running freefall.cmd")
 
-    if not any(
-        re.fullmatch(r"[=+!*-]*PATH", e.get("Name", ""), re.IGNORECASE) and "[INSTALLFOLDER]bin" in e.get("Value", "")
+    if any(
+        re.fullmatch(r"[=+!*-]*PATH", e.get("Name", ""), re.IGNORECASE)
         for e in tables.get("Environment", [])
     ):
-        out.append("Environment table: bin\\ is not added to PATH")
+        out.append("Environment table: community package must not modify PATH")
 
     dialogs = {d["Dialog"] for d in tables.get("Dialog", [])}
     shown = {a["Action"] for a in tables.get("InstallUISequence", [])}
@@ -232,8 +235,13 @@ def problems(tables: dict[str, Table]) -> list[str]:
         out.append("the last page does not say where Freefall went (WIXUI_EXITDIALOGOPTIONALTEXT)")
 
     props = {p["Property"]: p["Value"] for p in tables.get("Property", [])}
+    folder = [d for d in tables.get("Directory", []) if d.get("Directory") == "INSTALLFOLDER"]
+    if len(folder) != 1 or _long(folder[0].get("DefaultDir", "")) != "Freefall ZH Community":
+        out.append("INSTALLFOLDER must be distinct from upstream")
+    if props.get("ProductName") != "Freefall ZH Community" or props.get("Manufacturer") != "Zhoustudio Community":
+        out.append("community product name or publisher mismatch")
     if props.get("UpgradeCode", "").upper() != UPGRADE_CODE:
-        out.append(f"UpgradeCode is {props.get('UpgradeCode')!r}, expected {UPGRADE_CODE}: it would not upgrade 0.2.0")
+        out.append(f"UpgradeCode is {props.get('UpgradeCode')!r}, expected {UPGRADE_CODE}: community product identity mismatch")
     return out
 
 

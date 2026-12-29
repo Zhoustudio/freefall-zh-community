@@ -33,7 +33,7 @@ param(
   [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $PythonSha256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
   # A full Python of the same major.minor that runs pip (CI: actions/setup-python).
   [string] $HostPython = "python",
-  [string] $Version = "0.3.0",
+  [string] $Version = "0.3.1",
   [string] $WixVersion = "5.0.2"
 )
 
@@ -244,7 +244,21 @@ foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brai
   if (-not (Test-Ascii $Text)) { throw "$Launcher must be ASCII" }
   [IO.File]::WriteAllText((Join-Path $Stage $Launcher), ($Text -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
 }
+# Keep the upstream launcher source as a reference/test fixture, but the
+# custom MSI Start Menu must run the localized entry rather than fall back
+# to the upstream default model or whole-screen task loop.
+$ZhCmd = [IO.File]::ReadAllText((Join-Path $Here "freefall-zh.cmd"))
+if (-not (Test-Ascii $ZhCmd)) { throw "freefall-zh.cmd must be ASCII" }
+[IO.File]::WriteAllText((Join-Path $Stage "freefall.cmd"), ($ZhCmd -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
+# The Chinese menu uses the same isolated, bundled Python without adding
+# dependencies, and the native client retains consent/owner checks.
+Copy-Item -LiteralPath (Join-Path $Here "freefall-zh.py") -Destination (Join-Path $Stage "freefall-zh.py")
+& $Python -I -B -c "import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'), 'freefall-zh.py', 'exec')" (Join-Path $Stage "freefall-zh.py")
+if ($LASTEXITCODE -ne 0) { throw "Chinese launcher syntax check failed" }
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Stage "LICENSE.txt")
+foreach ($Notice in @("NOTICE.md", "THIRD_PARTY_NOTICES.md")) {
+  Copy-Item -LiteralPath (Join-Path $Root $Notice) -Destination (Join-Path $Stage $Notice)
+}
 # The installer's license page needs RTF: the LICENSE text, escaped, one
 # paragraph per line.
 $LicenseText = [IO.File]::ReadAllText((Join-Path $Root "LICENSE"))

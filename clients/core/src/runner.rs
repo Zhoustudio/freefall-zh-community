@@ -346,10 +346,21 @@ fn wait_for_task<T: Transport>(
             return Ok(()); // Esc twice while a batch ran
         }
         match event {
-            Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
-                "done" => return Ok(()),
-                "stopped" => return Err("task stopped".into()),
-                _ => {}
+            Some(BrainEvent::TaskUpdated(t)) if t.origin.as_deref() != Some("model") => {
+                // The same server receipt as macOS. Keep old servers compatible.
+                if let Some(report) = t.report {
+                    let safe: String = report
+                        .chars()
+                        .filter(|ch| *ch == '\n' || *ch == '\t' || !ch.is_control())
+                        .collect();
+                    c.log.push(format!("任务书面回馈：\n{safe}"));
+                }
+                match (t.state.as_str(), t.outcome.as_deref()) {
+                    ("done", Some("needs_input")) => return Err("task needs input; see the written receipt".into()),
+                    ("done", _) => return Ok(()),
+                    ("stopped", _) => return Err("task stopped".into()),
+                    _ => {}
+                }
             },
             // The brain refused the request before any task existed: no task
             // will ever end, so stop now with its words instead of waiting
@@ -706,6 +717,26 @@ mod tests {
             let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
             assert_eq!(outcome, Err(message.to_string()), "{client} {code}");
         }
+    }
+
+    #[test]
+    fn community_receipt_ignores_model_subtask_and_does_not_claim_questions_are_done() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+        let (transport, mut brain) = mem_pair();
+        let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+        brain.send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1,
+            &json!({"session":"s_1", "brain":"test"}))).unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        brain.send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, 2,
+            &json!({"task_id":2,"state":"done","title":"child","origin":"model","report":"ignore me"}))).unwrap();
+        brain.send_text(encode(ev::TASK_UPDATED, Some("s_1"), 2.0, 3,
+            &json!({"task_id":1,"state":"done","title":"user","origin":"user","outcome":"needs_input","report":"需补充\u{1b}\n问题？"}))).unwrap();
+        let result = wait_for_task(&mut c, Duration::from_secs(2), || Duration::ZERO);
+        assert!(result.unwrap_err().contains("needs input"));
+        assert!(c.log.iter().any(|x| x.contains("需补充\n问题？")));
+        assert!(!c.log.iter().any(|x| x.contains("ignore me") || x.contains('\u{1b}')));
     }
 
     #[test]

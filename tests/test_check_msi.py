@@ -38,7 +38,7 @@ def good() -> dict:
             d("TARGETDIR", "", "SourceDir"),
             d("ProgramFiles64Folder", "TARGETDIR", "PFiles64"),
             d("ProgramMenuFolder", "TARGETDIR", "."),
-            d("INSTALLFOLDER", "ProgramFiles64Folder", "Freefall"),
+            d("INSTALLFOLDER", "ProgramFiles64Folder", "Freefall ZH Community"),
             d(BIN, "INSTALLFOLDER", "bin"),
             d(BRAIN, "INSTALLFOLDER", "brain"),
             d(PY, BRAIN, "pyth~1|python"),
@@ -46,7 +46,7 @@ def good() -> dict:
         "Component": [
             c(k, v) for k, v in (("cLaunch", "INSTALLFOLDER"), ("cBrain", "INSTALLFOLDER"), ("cLic", "INSTALLFOLDER"))
         ]
-        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY)],
+        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY), c("cZh", "INSTALLFOLDER"), c("cNotice", "INSTALLFOLDER"), c("cThird", "INSTALLFOLDER")],
         "File": [
             f("fLaunch", "cLaunch", "abcd.cmd|freefall.cmd"),
             f("fBrain", "cBrain", "efgh.cmd|freefall-brain.cmd"),
@@ -54,16 +54,19 @@ def good() -> dict:
             f("fBinBrain", "cBinBrain", "ijkl.cmd|freefall-brain.cmd"),
             f("fExe", "cExe", "mnop.exe|freefall-windows.exe"),
             f("fPy", "cPy", "python.exe"),
+            f("fZh", "cZh", "freefall-zh.py"),
+            f("fNotice", "cNotice", "NOTICE.md"),
+            f("fThird", "cThird", "THIRD_PARTY_NOTICES.md"),
         ],
         "Shortcut": [
             {
                 "Shortcut": "FreefallStart",
                 "Directory_": "ProgramMenuFolder",
-                "Name": "Freefall",
+                "Name": "Freefall ZH Community",
                 "Target": "[INSTALLFOLDER]freefall.cmd",
             }
         ],
-        "Environment": [{"Environment": "FreefallPath", "Name": "=-*PATH", "Value": "[~];[INSTALLFOLDER]bin"}],
+        "Environment": [],
         "Dialog": [{"Dialog": n} for n in ("WelcomeEulaDlg", "ProgressDlg", "ExitDialog", "FatalError")],
         "InstallUISequence": [{"Action": n} for n in ("CostFinalize", "WelcomeEulaDlg", "ProgressDlg", "ExitDialog")],
         "CustomAction": [
@@ -74,7 +77,7 @@ def good() -> dict:
                 "Target": "Freefall is installed in [INSTALLFOLDER]. Start it from the Start menu: Freefall.",
             }
         ],
-        "Property": [{"Property": "UpgradeCode", "Value": "{8CE23E8A-4ACA-422D-93C7-FC73103F1D20}"}],
+        "Property": [{"Property": "UpgradeCode", "Value": "{9B9EEBCD-C4AF-4B8E-BEF5-5F8B72BE4984}"}, {"Property": "ProductName", "Value": "Freefall ZH Community"}, {"Property": "Manufacturer", "Value": "Zhoustudio Community"}],
     }
 
 
@@ -115,10 +118,15 @@ def test_the_v020_package_fails_on_every_missing_piece():
         # The brain launcher in the top folder only: not found by name on PATH.
         (lambda t: t["File"].pop(3), "no bin\\freefall-brain.cmd"),
         (lambda t: t["File"].pop(5), "brain\\python\\python.exe"),
+        (lambda t: t["File"].pop(6), "no freefall-zh.py"),
+        (lambda t: t["File"].pop(7), "no NOTICE.md"),
+        (lambda t: t["File"].pop(8), "no THIRD_PARTY_NOTICES.md"),
         (lambda t: t["Component"][0].update(Directory_=BIN), "no freefall.cmd"),
         (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]freefall-brain.cmd"), "no Start menu entry"),
         (lambda t: t["Shortcut"][0].update(Directory_="DesktopFolder"), "no Start menu entry"),
-        (lambda t: t["Environment"][0].update(Value="[INSTALLFOLDER]"), "PATH"),
+        (lambda t: t["Environment"].append({"Name": "=-*PATH", "Value": "[INSTALLFOLDER]bin"}), "PATH"),
+        (lambda t: t["Directory"][3].update(DefaultDir="Freefall"), "INSTALLFOLDER"),
+        (lambda t: t["Property"][1].update(Value="Freefall"), "community product"),
         (lambda t: t["InstallUISequence"].pop(), "ExitDialog"),
         (lambda t: t["CustomAction"].clear(), "WIXUI_EXITDIALOGOPTIONALTEXT"),
         (lambda t: t["Property"][0].update(Value="{00000000-0000-0000-0000-000000000000}"), "UpgradeCode"),

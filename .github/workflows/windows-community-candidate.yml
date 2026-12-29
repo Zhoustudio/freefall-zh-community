@@ -1,0 +1,57 @@
+# Candidate only. No release, deployment, model credentials, or real desktop actions.
+name: Windows community candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-community-candidate]
+permissions:
+  contents: read
+concurrency:
+  group: windows-community-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-candidate:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      RUST_TOOLCHAIN: '1.98.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # upstream v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # upstream v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Offline launcher checks and dependency-lock verification
+        shell: pwsh
+        run: |
+          python -I -B clients/windows/packaging/test_freefall_zh.py
+          if ($LASTEXITCODE -ne 0) { throw 'launcher checks failed' }
+          python -I -B scripts/dmg_brain.py check-lock --target windows
+          if ($LASTEXITCODE -ne 0) { throw 'dependency lock check failed' }
+      - name: Pinned Rust and synthetic native regression
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          cargo test --locked --manifest-path clients/Cargo.toml -p freefall-protocol -p freefall-client-core -p freefall-windows --lib
+      - name: Upstream build, native table verification and installed offline tests
+        shell: pwsh
+        run: |
+          clients/windows/packaging/build-msi.ps1 -HostPython python -Version 0.3.1
+          if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
+          $msi = 'clients/windows/packaging/out/Freefall-0.3.1-x64.msi'
+          python -I scripts/ci/check_msi.py tables $msi
+          if ($LASTEXITCODE -ne 0) { throw 'MSI table check failed' }
+          clients/windows/packaging/check-msi.ps1 -Msi $msi -Version 0.3.1
+          New-Item -ItemType Directory -Force -Path candidate-out | Out-Null
+          Copy-Item -LiteralPath $msi -Destination candidate-out/Freefall-ZH-Windows-x64-CANDIDATE.msi
+          $hash = (Get-FileHash -Algorithm SHA256 candidate-out/Freefall-ZH-Windows-x64-CANDIDATE.msi).Hash.ToLowerInvariant()
+          "$hash  Freefall-ZH-Windows-x64-CANDIDATE.msi" | Set-Content -Encoding ascii candidate-out/SHA256SUMS
+          "source=${{ github.sha }}`nstatus=unsigned candidate, no real desktop / paid model acceptance" | Set-Content -Encoding utf8 candidate-out/BUILD-STATUS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # upstream v7.0.1
+        with:
+          name: windows-unsigned-candidate
+          path: candidate-out/
+          if-no-files-found: error
+          retention-days: 7

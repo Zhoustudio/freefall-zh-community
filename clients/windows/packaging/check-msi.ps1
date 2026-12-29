@@ -5,15 +5,15 @@
 .DESCRIPTION
   For a throwaway Windows machine (the msi CI job), run as administrator. It
   installs the MSI silently and checks:
-  - Apps and features lists Freefall (an uninstall entry named Freefall, with
+  - Apps and features lists Freefall ZH Community (its independent uninstall entry, with
     its version and the uninstall command);
-  - the Start menu entry "Freefall" points at freefall.cmd in the install folder;
+  - the Start menu entry "Freefall ZH Community" points at freefall.cmd in the install folder;
   - the installed files are there, and the installed brain imports, with the
     parts of pywin32 that mcp uses;
   - bin\ is on the machine PATH, and freefall-brain.cmd and freefall-windows.exe
     found by name there are the installed ones;
   - removing it takes away the entry, the Start menu entry, the folder and the
-    PATH entry.
+    independent install folder and shortcut.
   Both msiexec logs are written next to the MSI.
 
 .EXAMPLE
@@ -34,8 +34,8 @@ if (-not $Version) {
   $Version = $Matches[1]
 }
 $Logs = Split-Path -Parent $Msi
-$InstallDir = Join-Path $env:ProgramFiles "Freefall"
-$Shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Freefall.lnk"
+$InstallDir = Join-Path $env:ProgramFiles "Freefall ZH Community"
+$Shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Freefall ZH Community.lnk"
 $UninstallKeys = @(
   "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
   "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
@@ -43,7 +43,7 @@ $UninstallKeys = @(
 
 function Get-AppsEntry {
   @(Get-ItemProperty -Path $UninstallKeys -ErrorAction SilentlyContinue |
-    Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -ceq "Freefall" })
+    Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -ceq "Freefall ZH Community" })
 }
 
 function Invoke-Msiexec([string[]] $Arguments) {
@@ -52,7 +52,7 @@ function Invoke-Msiexec([string[]] $Arguments) {
   if ($p.ExitCode -notin @(0, 3010, 1641)) { throw "msiexec $($Arguments -join ' ') exited with $($p.ExitCode)" }
 }
 
-if (Get-AppsEntry) { throw "Freefall is already installed on this machine; this check needs a clean one" }
+if (Get-AppsEntry) { throw "Freefall ZH Community is already installed on this machine; this check needs a clean one" }
 
 Write-Host "install"
 Invoke-Msiexec @("/i", "`"$Msi`"", "/qn", "/norestart", "/l*v", "`"$(Join-Path $Logs 'install.log')`"")
@@ -61,64 +61,60 @@ $Entry = @(Get-AppsEntry)
 if ($Entry.Count -ne 1) { throw "Apps and features: expected one Freefall entry, found $($Entry.Count)" }
 $Entry = $Entry[0]
 if ($Entry.DisplayVersion -ne $Version) { throw "Apps and features: version $($Entry.DisplayVersion), expected $Version" }
-if ($Entry.Publisher -ne "Freefall") { throw "Apps and features: publisher '$($Entry.Publisher)'" }
+if ($Entry.Publisher -ne "Zhoustudio Community") { throw "Apps and features: publisher '$($Entry.Publisher)'" }
 if (-not ($Entry.UninstallString -match "MsiExec\.exe")) { throw "Apps and features: no uninstall command ($($Entry.UninstallString))" }
 Write-Host "Apps and features: $($Entry.DisplayName) $($Entry.DisplayVersion)"
 
-foreach ($f in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd", "bin\freefall-windows.exe", "brain\python\python.exe", "LICENSE.txt")) {
+foreach ($f in @("freefall.cmd", "freefall-zh.py", "freefall-brain.cmd", "bin\freefall-brain.cmd", "bin\freefall-windows.exe", "brain\python\python.exe", "LICENSE.txt", "NOTICE.md", "THIRD_PARTY_NOTICES.md")) {
   if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $f))) { throw "missing after install: $f" }
 }
 
-# What a user types in a new CMD window finds both commands on PATH (public
-# #1105: freefall-brain.cmd was only in the install folder, not on PATH). A new
-# terminal reads PATH from the registry; this process still has the old one.
-# The installer adds bin\ to the machine PATH (System="yes"), and the
-# uninstall takes it away again (public #1131).
+# A distinct product must not change machine PATH or shadow the upstream client.
 function Get-MachinePathEntries {
   @(([Environment]::GetEnvironmentVariable("Path", "Machine") + "") -split ";" |
     Where-Object { $_ } | ForEach-Object { $_.TrimEnd("\") })
 }
 $BinDir = Join-Path $InstallDir "bin"
-if ((Get-MachinePathEntries) -notcontains $BinDir) { throw "machine PATH is missing $BinDir" }
-# cmd.exe and where.exe look in the current folder before PATH: run from one
-# with no launcher in it, so only the installed copy can answer (public #1131).
-Push-Location -LiteralPath $env:TEMP
-$OldPath = $env:Path
-$env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
-try {
-  foreach ($Name in @("freefall-brain.cmd", "freefall-windows.exe")) {
-    $Found = @(& where.exe $Name 2>$null)
-    if ($LASTEXITCODE -ne 0 -or -not $Found) { throw "$Name is not on PATH after install" }
-    $Want = Join-Path $BinDir $Name
-    if ($Found[0].Trim() -ne $Want) { throw "$Name resolves to '$($Found[0])', expected '$Want'" }
-    Write-Host "on PATH: $Name -> $($Found[0])"
-  }
-  # By name, through the bin\ launcher, to the brain: it answers --help.
-  $Help = & cmd.exe /d /c "freefall-brain.cmd --help" | Out-String
-  if ($LASTEXITCODE -ne 0 -or $Help -notmatch "usage") { throw "freefall-brain.cmd --help by name failed: $Help" }
-  Write-Host "freefall-brain.cmd by name: starts the brain"
-} finally {
-  $env:Path = $OldPath
-  Pop-Location
-}
+if ((Get-MachinePathEntries) -contains $BinDir) { throw "community bin must not be added to machine PATH" }
+$Help = & (Join-Path $BinDir "freefall-brain.cmd") --help | Out-String
+if ($LASTEXITCODE -ne 0 -or $Help -notmatch "usage") { throw "installed native brain launcher failed: $Help" }
 # The launchers keep CRLF line ends (cmd can miss a goto label in LF-only files).
 $Launcher = [IO.File]::ReadAllText((Join-Path $InstallDir "freefall.cmd"))
 if ($Launcher -match "[^\r]`n") { throw "freefall.cmd was installed with LF-only line ends" }
+if ($Launcher -notmatch 'freefall-zh\.py') { throw "the Chinese menu is not the installed entry point" }
 
 if (-not (Test-Path -LiteralPath $Shortcut)) { throw "no Start menu entry at $Shortcut" }
 $Link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
 $Want = Join-Path $InstallDir "freefall.cmd"
 if ($Link.TargetPath -ne $Want) { throw "the Start menu entry points at '$($Link.TargetPath)', expected '$Want'" }
-Write-Host "Start menu: Freefall -> $($Link.TargetPath)"
+Write-Host "Start menu: Freefall ZH Community -> $($Link.TargetPath)"
 
 $Python = Join-Path $InstallDir "brain\python\python.exe"
 & $Python -I -B -c "import freefall.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('installed brain imports')"
 if ($LASTEXITCODE -ne 0) { throw "the installed brain does not import" }
 
+# The runner has administrative install rights; invoke ONLY the fake brain/client
+# path directly, not the guarded interactive menu or a desktop action.
+$Smoke = @'
+import importlib.util, pathlib, sys
+entry = pathlib.Path(sys.argv[1]).resolve()
+spec = importlib.util.spec_from_file_location("zh", entry)
+zh = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(zh)
+root = pathlib.Path(sys.executable).parent.parent.parent
+assert zh.run_task(root, zh.OFFLINE, fake=True) == 0
+assert zh.run_task(root, zh.OFFLINE, fake=True, task="中文离线模拟；禁止接触真实电脑。") == 0
+print("installed offline owner handshake and synthetic task: PASS")
+'@
+$SmokeOutput = & $Python -I -B -c $Smoke (Join-Path $InstallDir "freefall-zh.py") | Out-String
+$SmokeExit = $LASTEXITCODE
+Write-Host $SmokeOutput
+if ($SmokeExit -ne 0 -or $SmokeOutput -notmatch "任务书面回馈" -or $SmokeOutput -notmatch "模拟完成") { throw "installed offline smoke or written receipt failed" }
+
 Write-Host "uninstall"
 Invoke-Msiexec @("/x", "`"$Msi`"", "/qn", "/norestart", "/l*v", "`"$(Join-Path $Logs 'uninstall.log')`"")
-if (Get-AppsEntry) { throw "Apps and features still lists Freefall after uninstall" }
+if (Get-AppsEntry) { throw "Apps and features still lists Freefall ZH Community after uninstall" }
 if (Test-Path -LiteralPath $Shortcut) { throw "the Start menu entry is still there after uninstall" }
 if (Test-Path -LiteralPath $InstallDir) { throw "$InstallDir is still there after uninstall" }
-if ((Get-MachinePathEntries) -contains $BinDir) { throw "machine PATH still has $BinDir after uninstall" }
+if ((Get-MachinePathEntries) -contains $BinDir) { throw "community bin is still on machine PATH after uninstall" }
 Write-Host "install check: PASS"

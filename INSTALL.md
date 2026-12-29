@@ -24,3 +24,7 @@
 若有意为自己设备生成稳定本机签名，可阅读原上游 local-identity.sh，再明确运行 `FREEFALL_SIGNING_MODE=local bash install.sh`。该选项会创建或复用本机专用签名身份，恢复钥匙串搜索列表；私钥留在本机。默认方式不会运行它。
 
 完整第三方设备安装、Windows 适配、Apple Developer ID 签名和公证需独立验收。本源码并非已经公证的跨设备通用安装包。使用前了解上游许可及软件可见屏幕、控制电脑的权限风险。
+
+## Windows x64（单独社区候选）
+
+Windows 不使用 Mac DMG 或 `install.sh`。详细见 [Windows 安装与验收说明](windows-preview/README.md)。候选构建采用原始 Rust Win32/UIA 客户端与 WiX MSI，不是 Mac Swift 界面的直接移植。只有在候选通过 Windows 真实验收且 Releases 提供标明平台的安装包时，才应当作为正式版使用。不要关闭 Smart App Control、绕过 UAC 或签名警告。

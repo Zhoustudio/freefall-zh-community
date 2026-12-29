@@ -23,7 +23,7 @@
 未扩展系统级权限、未要求使用维护者账号、未宣称超过上游最新版本。部分真实网页和不同设备场景仍需使用者确认。
 
 ## 安装
-[下载社区版 Releases](https://github.com/Zhoustudio/freefall-zh-community/releases)，阅读 [INSTALL.md](INSTALL.md) 并核对校验值。目前面向 Apple Silicon、macOS 14+。源代码部署从固定上游 DMG 校验后编译，所有登录、权限及模型配置均由每个使用者在自己的设备上完成。Windows 与 Intel Mac 不属于本次已验收的发行范围。
+[下载社区版 Releases](https://github.com/Zhoustudio/freefall-zh-community/releases)，阅读 [INSTALL.md](INSTALL.md) 并核对校验值。目前面向 Apple Silicon、macOS 14+。源代码部署从固定上游 DMG 校验后编译，所有登录、权限及模型配置均由每个使用者在自己的设备上完成。Windows 与 Intel Mac 不属于本次已验收的发行范围；Windows x64 独立候选见 [Windows 安装与验收](windows-preview/README.md)。
 
 ## 版本与更新
 本社区版保留上游 MIT 许可；源码基线、改进和公开清理记录见 [NOTICE.md](NOTICE.md) 和 [CHANGELOG.md](CHANGELOG.md)。维护流程见 [RELEASE_PROCESS.md](RELEASE_PROCESS.md)。原始上游发布及后续官方版本请见 [官方仓库](https://github.com/walidboulanouar/freefall)。

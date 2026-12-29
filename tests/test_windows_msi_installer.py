@@ -38,9 +38,10 @@ def wxs() -> ET.Element:
 
 def test_the_package_keeps_its_identity():
     pkg = wxs().find(f"{W}Package")
-    # The same upgrade code, so a new MSI upgrades the v0.2.0 one in place.
-    assert pkg.get("UpgradeCode") == "8CE23E8A-4ACA-422D-93C7-FC73103F1D20"
-    assert pkg.get("Scope") == "perMachine" and pkg.get("Name") == pkg.get("Manufacturer") == "Freefall"
+    # Distinct community upgrade code: never replace an upstream install.
+    assert pkg.get("UpgradeCode") == "9B9EEBCD-C4AF-4B8E-BEF5-5F8B72BE4984"
+    assert pkg.get("Scope") == "perMachine" and pkg.get("Name") == "Freefall ZH Community"
+    assert pkg.get("Manufacturer") == "Zhoustudio Community"
     assert pkg.find(f"{W}MajorUpgrade") is not None
 
 
@@ -50,7 +51,7 @@ def test_a_start_menu_entry_runs_the_launcher():
     assert len(menu) == 1
     (comp,) = menu[0].findall(f"{W}Component")
     (link,) = comp.findall(f"{W}Shortcut")
-    assert link.get("Name") == "Freefall" and link.get("Target") == "[INSTALLFOLDER]freefall.cmd"
+    assert link.get("Name") == "Freefall ZH Community" and link.get("Target") == "[INSTALLFOLDER]freefall.cmd"
     assert link.get("WorkingDirectory") == "INSTALLFOLDER"
     key = comp.find(f"{W}RegistryValue")
     assert key.get("KeyPath") == "yes" and key.get("Root") == "HKCU"  # ICE43
@@ -162,40 +163,29 @@ def test_no_new_program_ships_for_the_start_menu():
     assert '($Text -replace "`r?`n", "`r`n")' in SCRIPT, "launchers are written with CRLF"
 
 
-def test_freefall_brain_cmd_works_by_name_from_path():
-    """Public #1105: in a new CMD window, `freefall-brain.cmd` was "not
-    recognized". The installer puts only bin\\ on PATH, and the brain launcher
-    sits one folder up. bin\\freefall-brain.cmd runs it, and the install check
-    finds both commands on the new PATH and starts the brain by name."""
+def test_custom_msi_stages_chinese_entry_and_preserves_isolated_python():
+    # The original upstream launcher remains the baseline fixture below.
+    # The Chinese MSI explicitly replaces its staged copy.
+    zh = (PKG / "freefall-zh.cmd").read_text(encoding="ascii")
+    assert '"%~dp0brain\\python\\python.exe" -I -B "%~dp0freefall-zh.py"' in zh
+    assert "EnableExtensions DisableDelayedExpansion" in zh
+    assert "set \"ERRORLEVEL=\"" in zh
+    assert "ExecutionPolicy" not in zh and "--yes" not in zh
+    assert 'ReadAllText((Join-Path $Here "freefall-zh.cmd"))' in SCRIPT
+    assert 'WriteAllText((Join-Path $Stage "freefall.cmd"), ($ZhCmd' in SCRIPT
+    assert 'Copy-Item -LiteralPath (Join-Path $Here "freefall-zh.py")' in SCRIPT
+    assert 'Chinese menu is not the installed entry point' in CHECK
+
+
+def test_community_native_cli_stays_available_without_global_path_collision():
     envs = [e for e in wxs().iter(f"{W}Environment") if e.get("Name") == "PATH"]
-    assert [e.get("Value") for e in envs] == ["[INSTALLFOLDER]bin"], "PATH gets bin\\ and nothing else"
-    # The machine PATH, taken away on uninstall (public #1131).
-    assert envs[0].get("System") == "yes" and envs[0].get("Permanent") == "no"
+    assert not envs
     shim = (PKG / "bin" / "freefall-brain.cmd").read_text(encoding="utf-8")
     assert shim.isascii()
-    code = [ln.strip() for ln in shim.splitlines() if ln.strip() and not ln.strip().lower().startswith("rem")]
-    # The real launcher, one folder up, with every argument (--port and the like).
-    assert code == ["@echo off", '"%~dp0..\\freefall-brain.cmd" %*']
-    brain = (PKG / "freefall-brain.cmd").read_text(encoding="utf-8")
-    assert '"%~dp0brain\\python\\python.exe" -I -B -m' in brain, (
-        "resolves from its own folder, wherever it is called from"
-    )
-    for needle in (
-        '"bin\\freefall-brain.cmd"',
-        '[Environment]::GetEnvironmentVariable("Path", "Machine")',
-        "& where.exe $Name",
-        '@("freefall-brain.cmd", "freefall-windows.exe")',
-        'cmd.exe /d /c "freefall-brain.cmd --help"',
-        "$env:Path = $OldPath",
-        # Public #1131: bin\ is on the machine PATH and gone after uninstall;
-        # by name, from a folder with no launcher, the installed copy answers.
-        "machine PATH is missing $BinDir",
-        "machine PATH still has $BinDir after uninstall",
-        "Push-Location -LiteralPath $env:TEMP",
-        "Pop-Location",
-        "$Want = Join-Path $BinDir $Name",
-    ):
-        assert needle in CHECK, needle
+    assert '"%~dp0..\\freefall-brain.cmd" %*' in shim
+    assert "community bin must not be added to machine PATH" in CHECK
+    assert "community bin is still on machine PATH after uninstall" in CHECK
+    assert '(Join-Path $BinDir "freefall-brain.cmd") --help' in CHECK
 
 
 def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
@@ -321,13 +311,13 @@ def test_ci_and_release_install_check_and_remove_the_msi():
         job = re.search(r"(?ms)^  msi:\n(.*?)(?=^  [\w-]+:\n|\Z)", text).group(1)
         assert job.index("build-msi.ps1") < job.index("check-msi.ps1"), name
     for needle in (
-        'DisplayName -ceq "Freefall"',
-        "Start Menu\\Programs\\Freefall.lnk",
+        'DisplayName -ceq "Freefall ZH Community"',
+        "Start Menu\\Programs\\Freefall ZH Community.lnk",
         'Join-Path $InstallDir "freefall.cmd"',
         "/qn",
         "/l*v",
         "-notin @(0, 3010, 1641)",
-        "still lists Freefall after uninstall",
+        "still lists Freefall ZH Community after uninstall",
         "is still there after uninstall",
         "import freefall.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities",
     ):
