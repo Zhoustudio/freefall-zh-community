@@ -1,0 +1,34 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+*.log
+runs/
+.scratch/
+.tools/
+clients/windows/packaging/out/
+.DS_Store
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+*.sqlite
+
+# Isolated local proof artifacts (not source)
+local-acceptance/evidence/
+
+# Private local configuration and artifacts
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.sqlite*
+*.db
+*.jsonl
+*.dmg
+*.zip
+*.app/
+local-acceptance/
