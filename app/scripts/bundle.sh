@@ -119,6 +119,7 @@ make_app() {
     # provider), read by the app for its defaults and the Models page.
     cp ../src/freefall/model_picks.json "$app/Contents/Resources/model_picks.json"
     cp -R Resources/zh-Hans.lproj "$app/Contents/Resources/zh-Hans.lproj"
+    cp ../LICENSE ../NOTICE.md ../THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
   fi
   printf 'APPL????' > "$app/Contents/PkgInfo"
   if [ -n "$SIGN_ID" ]; then

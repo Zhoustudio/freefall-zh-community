@@ -1,3 +1,24 @@
+# Freefall 中文增强社区版 · Zhoustudio
+
+**非官方独立 MIT 开源衍生项目**，基于 [Freefall v0.4.0](https://github.com/walidboulanouar/freefall/tree/v0.4.0)。原作者 Walid Boulanouar 与 Freefall contributors 的版权、MIT 许可及上游全部贡献保留。社区维护者没有源项目官方身份或 OpenAI 背书。
+
+社区发布地址：https://github.com/Zhoustudio/freefall-zh-community/releases
+
+**0.4.0 融合版目前为验收候选，尚不表示正式发布。** 可下载版本以固定发行标签及 SHA256SUMS 为准。参阅[中文安装指南](INSTALL.md)、[原作者及来源](NOTICE.md)、[社区发布流程](RELEASE_PROCESS.md)和[许可证](LICENSE)。
+
+| 社区增强 | 具体行为 |
+| --- | --- |
+| 中文交互 | 中文界面、普通话输入、精确中文短指令，保留原模型输出 |
+| 任务回馈 | 状态、实际结果、阶段缺项、拒绝及核验限制分别显示；App 历史和 Rex 可见、全文复制、对比表 |
+| 本机查询 | 六种明确只读查询优先本机接口；无法可靠读取则回退原计划 |
+| 复杂任务 | 保留原生核验、授权与安全，按真实进展有界延长；明确续接与清理，不重放权限动作 |
+| 日期与交互 | 私有操控绑定已共享进程、逐段日期读回、安全停止与就绪快捷键 |
+| 模型 | 保留上游配置；Demo 不付费，实际模型账户需自行配置并了解费用和数据披露 |
+
+**下方完整保留原作者 v0.4.0 文档供上游架构、功能与来源参考。** 其中“official”“we”、CI、下载按钮、站点安装命令和基准数据均指原作者，不是社区发行、社区实测速率或签名保证。使用社区版请使用上方中文指南，勿用原版覆盖社区安装。
+
+---
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/freefall-logo-dark.png">
