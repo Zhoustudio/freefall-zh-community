@@ -36,7 +36,7 @@ Windows 源码与 MSI 构建脚本保存在固定[发行标签](https://github.c
    bash install.sh
    ```
 
-   该入口下载上游固定 v0.3.0 DMG，核对内置 SHA-256，再编译中文版本并生成 `dist/Freefall.app`。也可执行 `bash install.sh /path/to/Freefall-macOS.dmg` 使用已取得的官方文件。默认采用 ad-hoc 签名，只生成候选，不覆盖已安装应用、不启动应用、不更改钥匙串。
+   该入口下载上游固定 v0.3.2 DMG，核对内置 SHA-256，再编译中文版本并生成 `dist/Freefall.app`。也可执行 `bash install.sh /path/to/Freefall-macOS.dmg` 使用已取得的官方文件。默认采用 ad-hoc 签名，只生成候选，不覆盖已安装应用、不启动应用、不更改钥匙串。
 3. 检查脚本输出、来源及系统签名提示。首次启动请走 macOS 正常信任与隐私授权流程，若拒绝或无法确认可信来源，停止而不是关闭系统保护。现有 Freefall 先退出并保留备份，再自行将候选移到应用程序目录。
 4. 在应用中使用自己的模型账户或 API 配置；按用途授予辅助功能、录屏、麦克风等权限。无需也不应复制其他人的授权、账号、聊天历史或签名材料。ChatGPT 订阅与 API 费用相互独立，实际模型调用可能收费。
 5. 默认中文快捷键：⌘⇧Space 命令框，⌃⇧Space 按住说话。Rex 可使用 `python3 deployment/rex-006.py` 连接同一用户已安装的应用；无需额外开放网络端口。只有本人可信的本机程序应有该接口访问权。

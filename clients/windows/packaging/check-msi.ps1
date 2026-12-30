@@ -111,6 +111,26 @@ $Python = Join-Path $InstallDir "brain\python\python.exe"
 if ($LASTEXITCODE -ne 0) { throw "the installed brain does not import" }
 & $Python -I -B -c "import freefall,sys; assert freefall.__version__ == sys.argv[1], freefall.__version__; print('installed brain version', freefall.__version__)" $Version
 if ($LASTEXITCODE -ne 0) { throw "the installed brain version does not match the MSI" }
+# The MSI must contain the reviewed checkout, not merely a matching version.
+$Source = Join-Path (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..\..")).Path "src\freefall"
+$VerifySources = @'
+import hashlib, pathlib, sys, freefall
+source = pathlib.Path(sys.argv[1]).resolve()
+installed = pathlib.Path(sys.argv[2]).resolve()
+assert pathlib.Path(freefall.__file__).resolve().parent == installed
+def digests(root):
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*.py") if p.is_file()}
+expected = digests(source)
+assert len(expected) >= 100, "reviewed source package incomplete"
+assert digests(installed) == expected, "installed Python source differs from reviewed tree"
+for name in ("tested_models.json", "update_keys.json", "model_picks.json"):
+    assert (installed / name).read_bytes() == (source / name).read_bytes(), name
+print("installed Python source hashes verified:", len(expected))
+'@
+& $Python -I -B -c $VerifySources $Source (Join-Path $InstallDir "brain\python\Lib\site-packages\freefall")
+if ($LASTEXITCODE -ne 0) { throw "installed source hash verification failed" }
+
 
 # The runner has administrative install rights; invoke ONLY the fake brain/client
 # path directly, not the guarded interactive menu or a desktop action.

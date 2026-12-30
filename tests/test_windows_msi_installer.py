@@ -364,6 +364,9 @@ def test_community_workflow_requires_fresh_install_and_upgrade():
     assert "contents: read" in workflow
     assert "major upgrade did not replace the old product" in CHECK
     assert "community upgrade check: PASS" in CHECK
+    assert "installed source hash verification failed" in CHECK
+    assert "assert digests(installed) == expected" in CHECK
+    assert "assert len(expected) >= 100" in CHECK
 
 
 def test_community_official_offline_helper_is_pinned_to_security_release():
