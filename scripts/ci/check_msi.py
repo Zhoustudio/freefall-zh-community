@@ -203,11 +203,11 @@ def install_paths(tables: dict[str, Table]) -> dict[str, str]:
     return found
 
 
-def problems(tables: dict[str, Table]) -> list[str]:
+def problems(tables: dict[str, Table], *, community: bool = False) -> list[str]:
     out = []
     paths = install_paths(tables)
     shipped = {p.lower(): key for key, p in paths.items()}
-    for want in REQUIRED_FILES:
+    for want in REQUIRED_FILES + (("freefall-zh.py", "NOTICE.md", "THIRD_PARTY_NOTICES.md") if community else ()):
         if want.lower() not in shipped:
             out.append(f"File table: no {want} in the install folder")
 
@@ -220,13 +220,19 @@ def problems(tables: dict[str, Table]) -> list[str]:
             s
             for s in tables["Shortcut"]
             if s.get("Directory_") == "ProgramMenuFolder"
-            and _long(s.get("Name", "")) == "Freefall"
+            and _long(s.get("Name", "")) == ("Freefall ZH Community" if community else "Freefall")
             and s.get("Target", "").lower() in targets
         ]
         if not entry:
             out.append("Shortcut table: no Start menu entry Freefall running freefall.cmd")
 
-    if not any(
+    if community:
+        if any(re.fullmatch(r"[=+!*-]*PATH", e.get("Name", ""), re.IGNORECASE) for e in tables.get("Environment", [])):
+            out.append("Environment table: community package must not modify PATH")
+        for forbidden in ("freefall-brain.cmd", "bin\\freefall-brain.cmd", "bin\\freefall.cmd"):
+            if forbidden in shipped:
+                out.append(f"File table: forbidden cmd launcher {forbidden}")
+    elif not any(
         re.fullmatch(r"[=+!*-]*PATH", e.get("Name", ""), re.IGNORECASE) and "[INSTALLFOLDER]bin" in e.get("Value", "")
         for e in tables.get("Environment", [])
     ):
@@ -246,7 +252,15 @@ def problems(tables: dict[str, Table]) -> list[str]:
         out.append("the last page does not say where Freefall went (WIXUI_EXITDIALOGOPTIONALTEXT)")
 
     props = {p["Property"]: p["Value"] for p in tables.get("Property", [])}
-    if props.get("UpgradeCode", "").upper() != UPGRADE_CODE:
+    if community:
+        folder = [d for d in tables.get("Directory", []) if d.get("Directory") == "INSTALLFOLDER"]
+        if len(folder) != 1 or _long(folder[0].get("DefaultDir", "")) != "Freefall ZH Community":
+            out.append("INSTALLFOLDER must be distinct from upstream")
+        if props.get("ProductName") != "Freefall ZH Community" or props.get("Manufacturer") != "Zhoustudio Community":
+            out.append("community product name or publisher mismatch")
+        if props.get("UpgradeCode", "").upper() != "{9B9EEBCD-C4AF-4B8E-BEF5-5F8B72BE4984}":
+            out.append("community UpgradeCode identity mismatch")
+    elif props.get("UpgradeCode", "").upper() != UPGRADE_CODE:
         out.append(f"UpgradeCode is {props.get('UpgradeCode')!r}, expected {UPGRADE_CODE}: it would not upgrade 0.2.0")
     return out
 
@@ -326,12 +340,12 @@ def main(argv: list[str]) -> int:
                 print(f"{target.name}: the pinned pip's launcher for the bundled Python")
             bad += bool(found)
         return 1 if bad else 0
-    if len(argv) != 3 or argv[1] not in ("tables", "imports"):
+    if len(argv) != 3 or argv[1] not in ("tables", "community-tables", "imports"):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     target = Path(argv[2])
-    if argv[1] == "tables":
-        found = problems(read_tables(target))
+    if argv[1] in ("tables", "community-tables"):
+        found = problems(read_tables(target), community=argv[1] == "community-tables")
         what = f"{target.name}: the package"
     else:
         found = [f"needs {n}, which a clean Windows does not have" for n in runtime_imports(target.read_bytes())]
@@ -339,7 +353,7 @@ def main(argv: list[str]) -> int:
     for p in found:
         print(f"{what}: {p}", file=sys.stderr)
     if not found:
-        print(f"{what} is complete" if argv[1] == "tables" else f"{what} needs no Visual C++ runtime DLL")
+        print(f"{what} is complete" if argv[1] in ("tables", "community-tables") else f"{what} needs no Visual C++ runtime DLL")
     return 1 if found else 0
 
 

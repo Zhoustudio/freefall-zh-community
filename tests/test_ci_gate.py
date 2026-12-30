@@ -94,7 +94,8 @@ def test_the_pr_quality_workflow_may_never_check_out_the_pull_request(gate, tmp_
 
 
 def test_the_real_pr_quality_workflow_passes_the_policy(gate):
-    assert gate.workflow_problems(ROOT / ".github" / "workflows" / "pr-quality.yml") == []
+    assert gate.workflow_problems(ROOT / "docs" / "upstream-workflows" / "pr-quality.yml") == []
+    assert gate.workflow_problems(ROOT / ".github" / "workflows" / "windows-community-candidate.yml") == []
 
 
 def test_local_actions_need_no_pin(gate, tmp_path):

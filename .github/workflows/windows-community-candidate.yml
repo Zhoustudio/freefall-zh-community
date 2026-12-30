@@ -1,0 +1,66 @@
+# Candidate only. No release, deployment, model credentials, or real desktop actions.
+name: Windows community candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-community-040-candidate]
+permissions:
+  contents: read
+concurrency:
+  group: windows-community-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-candidate:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      RUST_TOOLCHAIN: '1.98.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # upstream v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # upstream v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Offline launcher checks and dependency-lock verification
+        shell: pwsh
+        run: |
+          python -I -B clients/windows/packaging/test_freefall_zh.py
+          if ($LASTEXITCODE -ne 0) { throw 'launcher checks failed' }
+          python -I -B scripts/dmg_brain.py check-lock --target windows
+          if ($LASTEXITCODE -ne 0) { throw 'dependency lock check failed' }
+          python -I -B -c "import tomllib; v=tomllib.load(open('pyproject.toml', 'rb'))['project']['version']; assert v == '0.4.0', v"
+          if ($LASTEXITCODE -ne 0) { throw 'source and MSI version mismatch' }
+      - name: Pinned Rust and synthetic native regression
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          cargo test --locked --manifest-path clients/Cargo.toml -p freefall-protocol -p freefall-client-core -p freefall-windows --lib
+          cargo test --locked --manifest-path clients/Cargo.toml -p freefall-client-core --test session_fake
+      - name: Upstream build, native table verification and installed offline tests
+        shell: pwsh
+        run: |
+          clients/windows/packaging/build-msi.ps1 -HostPython python -Version 0.4.0 -Community
+          if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
+          $msi = 'clients/windows/packaging/out-zh/Freefall-ZH-0.4.0-x64.msi'
+          python -I scripts/ci/check_msi.py community-tables $msi
+          if ($LASTEXITCODE -ne 0) { throw 'MSI table check failed' }
+          clients/windows/packaging/check-msi.ps1 -Msi $msi -Version 0.4.0 -Community
+          if ($LASTEXITCODE -ne 0) { throw 'clean installation check failed' }
+          $previous = Join-Path $env:RUNNER_TEMP 'freefall-zh-previous-0.3.2.msi'
+          Invoke-WebRequest -Uri 'https://github.com/Zhoustudio/freefall-zh-community/releases/download/v0.3.2-zh-community.windows-preview.1/Freefall-ZH-Windows-x64-preview.msi' -OutFile $previous -UseBasicParsing
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $previous).Hash.ToLowerInvariant() -ne '6eaf92d6432d4ef9217e76d041446845763c82f457970027dc6785330ab08f73') { throw 'Previous community MSI checksum mismatch' }
+          clients/windows/packaging/check-msi.ps1 -Msi $msi -Version 0.4.0 -Community -PreviousMsi $previous -PreviousVersion 0.3.2
+          if ($LASTEXITCODE -ne 0) { throw 'upgrade installation check failed' }
+          New-Item -ItemType Directory -Force -Path candidate-out | Out-Null
+          Copy-Item -LiteralPath $msi -Destination candidate-out/Freefall-ZH-Windows-x64-CANDIDATE.msi
+          $hash = (Get-FileHash -Algorithm SHA256 candidate-out/Freefall-ZH-Windows-x64-CANDIDATE.msi).Hash.ToLowerInvariant()
+          "$hash  Freefall-ZH-Windows-x64-CANDIDATE.msi" | Set-Content -Encoding ascii candidate-out/SHA256SUMS
+          "source=${{ github.sha }}`nstatus=unsigned candidate; clean and upgrade installation checks; synthetic native safety and Chinese receipt checks; no real desktop / paid model acceptance" | Set-Content -Encoding utf8 candidate-out/BUILD-STATUS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # upstream v7.0.2
+        with:
+          name: windows-unsigned-candidate
+          path: candidate-out/
+          if-no-files-found: error
+          retention-days: 7

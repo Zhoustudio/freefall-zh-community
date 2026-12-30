@@ -87,6 +87,28 @@ def v020() -> dict:
     return t
 
 
+def test_community_tables_keep_native_launchers_and_distinct_installation():
+    t = good()
+    t["Directory"][3]["DefaultDir"] = "Freefall ZH Community"
+    t["Shortcut"][0]["Name"] = "Freefall ZH Community"
+    t["Environment"] = []
+    t["Property"] = [
+        {"Property": "UpgradeCode", "Value": "{9B9EEBCD-C4AF-4B8E-BEF5-5F8B72BE4984}"},
+        {"Property": "ProductName", "Value": "Freefall ZH Community"},
+        {"Property": "Manufacturer", "Value": "Zhoustudio Community"},
+    ]
+    for i, name in enumerate(("freefall-zh.py", "NOTICE.md", "THIRD_PARTY_NOTICES.md")):
+        t["File"].append({"File": f"zh{i}", "Component_": "cLaunch", "FileName": name})
+    assert check_msi.problems(t, community=True) == []
+    t["File"].append({"File": "bad", "Component_": "cBinBrain", "FileName": "freefall-brain.cmd"})
+    t["Environment"].append({"Name": "=-*PATH", "Value": "[INSTALLFOLDER]bin"})
+    t["Directory"][3]["DefaultDir"] = "Freefall"
+    t["Property"][0]["Value"] = check_msi.UPGRADE_CODE
+    problems = " ".join(check_msi.problems(t, community=True))
+    for problem in ("forbidden cmd launcher", "must not modify PATH", "distinct", "UpgradeCode"):
+        assert problem in problems
+
+
 def test_a_complete_package_passes():
     assert check_msi.problems(good()) == []
     paths = check_msi.install_paths(good())
@@ -311,7 +333,7 @@ def test_the_readers_cover_every_table_the_check_uses():
 
 def test_ci_and_release_check_the_tables_before_installing():
     for name in ("ci.yml", "release.yml"):
-        text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+        text = (ROOT / "docs/upstream-workflows" / name).read_text(encoding="utf-8")
         job = re.search(r"(?ms)^  msi:\n(.*?)(?=^  [\w-]+:\n|\Z)", text).group(1)
         at = job.index("scripts/ci/check_msi.py tables")
         assert job.index("build-msi.ps1") < at < job.index("check-msi.ps1"), name

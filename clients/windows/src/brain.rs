@@ -261,7 +261,29 @@ const PROBE_WAIT: Duration = Duration::from_secs(1);
 /// (not a Freefall brain) holds it. A Freefall brain someone else runs is
 /// used as it is, unverified. Outside an install nothing is started.
 pub fn ensure(url: &str, exe: &Path, wait: Duration) -> Result<Ensured, String> {
-    ensure_with(url, exe, wait, owner::from_env(url))
+    let token = owner::from_env(url);
+    // The Chinese Windows launcher started an isolated brain and selected
+    // the model explicitly. Never reconnect unverified or start a different
+    // brain if it died after the launcher's connection check.
+    if std::env::var("FREEFALL_ZH_STRICT_OWNER").as_deref() == Ok("1") {
+        return require_owner(url, token);
+    }
+    ensure_with(url, exe, wait, token)
+}
+
+fn require_owner(url: &str, token: Option<String>) -> Result<Ensured, String> {
+    let addr = freefall_client_core::transport::loopback_addr(url)?;
+    let token = token.ok_or("the Chinese launcher requires its own brain token")?;
+    if !listening(addr) {
+        return Err("the Chinese launcher's brain stopped; refusing to restart or connect elsewhere".into());
+    }
+    // The existing native session handshake still proves the token before
+    // the first frame and task. Listening alone is NOT identity proof.
+    Ok(Ensured {
+        started: None,
+        url: url.to_string(),
+        owner_token: Some(token),
+    })
 }
 
 /// [`ensure`] with the launcher's token for `url` (None: no launcher).
@@ -317,6 +339,27 @@ mod tests {
 
     fn free_addr() -> SocketAddr {
         TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
+    }
+
+    #[test]
+    fn strict_owner_refuses_missing_token_and_remote_url() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = owner::url(server.local_addr().unwrap());
+        assert!(require_owner(&url, None).is_err());
+        assert!(require_owner("ws://192.0.2.1:8765/v1/session", Some("a".repeat(64))).is_err());
+        let ensured = require_owner(&url, Some("b".repeat(64))).unwrap();
+        assert!(ensured.started.is_none());
+        assert_eq!(ensured.url, url);
+        assert_eq!(ensured.owner_token, Some("b".repeat(64)));
+    }
+
+    #[test]
+    fn strict_owner_refuses_a_stopped_brain() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = owner::url(server.local_addr().unwrap());
+        drop(server);
+        let result = require_owner(&url, Some("c".repeat(64)));
+        assert!(result.is_err());
     }
 
     #[test]

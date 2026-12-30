@@ -34,7 +34,8 @@ param(
   # A full Python of the same major.minor that runs pip (CI: actions/setup-python).
   [string] $HostPython = "python",
   [string] $Version = "0.4.0",
-  [string] $WixVersion = "5.0.2"
+  [string] $WixVersion = "5.0.2",
+  [switch] $Community
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,6 +45,7 @@ $Here = $PSScriptRoot
 $Root = (Resolve-Path -LiteralPath (Join-Path $Here "..\..\..")).Path
 $Out = Join-Path $Here "out"
 $Stage = Join-Path $Out "stage"
+if ($Community) { $Out = Join-Path $Here "out-zh"; $Stage = Join-Path $Out "stage" }
 
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage "bin"), (Join-Path $Stage "brain") | Out-Null
@@ -272,6 +274,17 @@ foreach ($Launcher in @("freefall.cmd")) {
   if (-not (Test-Ascii $Text)) { throw "$Launcher must be ASCII" }
   [IO.File]::WriteAllText((Join-Path $Stage $Launcher), ($Text -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
 }
+if ($Community) {
+  $ZhLauncher = [IO.File]::ReadAllText((Join-Path $Here "freefall-zh.cmd"))
+  if (-not (Test-Ascii $ZhLauncher)) { throw "Chinese menu wrapper must be ASCII" }
+  [IO.File]::WriteAllText((Join-Path $Stage "freefall.cmd"), ($ZhLauncher -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
+  Copy-Item -LiteralPath (Join-Path $Here "freefall-zh.py") -Destination $Stage
+  & $Python -I -B -c "import ast,pathlib,sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))" (Join-Path $Stage "freefall-zh.py")
+  if ($LASTEXITCODE -ne 0) { throw "Chinese menu syntax check failed" }
+  foreach ($Notice in @("NOTICE.md", "THIRD_PARTY_NOTICES.md")) {
+    Copy-Item -LiteralPath (Join-Path $Root $Notice) -Destination $Stage
+  }
+}
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Stage "LICENSE.txt")
 # The installer's license page needs RTF: the LICENSE text, escaped, one
 # paragraph per line.
@@ -295,6 +308,7 @@ $Own = @(Get-ChildItem -LiteralPath (Join-Path $Stage "bin") -Recurse -File) +
   @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "freefall" -or $_.Name -like "freefall-*.dist-info" } |
     Get-ChildItem -Recurse -File) +
   @(Get-Item -LiteralPath (Join-Path $Stage "freefall.cmd"))
+if ($Community) { $Own += Get-Item -LiteralPath (Join-Path $Stage "freefall-zh.py") }
 if ($Own.Count -lt 3) { throw "the files to check for the cargo home were not found" }
 $Hits = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Select-String -SimpleMatch -Pattern $Needles -List) +
   @($Own | Select-String -SimpleMatch -Pattern $CargoNeedles -List)
@@ -321,6 +335,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $Tools "wix.exe"))) {
 }
 $Wix = Join-Path $Tools "wix.exe"
 $Msi = Join-Path $Out "Freefall-$Version-x64.msi"
+$Wxs = Join-Path $Here "Freefall.wxs"
+if ($Community) {
+  $Msi = Join-Path $Out "Freefall-ZH-$Version-x64.msi"
+  $Wxs = Join-Path $Here "Freefall-zh.wxs"
+}
 # The UI extension (license, progress and last pages), pinned to the WiX
 # version, in a cache under out\ (wix reads .wix\extensions in the current
 # folder) so no extension from this machine's global cache is used.
@@ -329,7 +348,7 @@ Push-Location -LiteralPath $Out
 try {
   & $Wix extension add $UiExt
   if ($LASTEXITCODE -ne 0) { throw "cannot add $UiExt" }
-  & $Wix build (Join-Path $Here "Freefall.wxs") -arch x64 -ext $UiExt `
+  & $Wix build $Wxs -arch x64 -ext $UiExt `
     -d "Version=$Version" -d "StageDir=$Stage" -d "LicenseRtf=$LicenseRtf" -o $Msi
   if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 } finally {

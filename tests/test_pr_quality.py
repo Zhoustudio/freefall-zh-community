@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / ".github" / "scripts" / "pr_quality.py"
-WORKFLOW = ROOT / ".github" / "workflows" / "pr-quality.yml"
+WORKFLOW = ROOT / "docs" / "upstream-workflows" / "pr-quality.yml"
 TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 
 

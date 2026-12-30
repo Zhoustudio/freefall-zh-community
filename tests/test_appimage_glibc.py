@@ -126,7 +126,7 @@ def test_old_pipewire_headers_fetch_the_pinned_ones_and_refuse_a_wrong_download(
 def test_linux_e2e_ci_builds_the_appimage_like_the_release():
     # Its AppImage step runs the same 2.35 check, so it builds on 22.04 too, in
     # Docker: the job stays on ubuntu-latest for the AT-SPI test's GTK.
-    wf = (ROOT / ".github/workflows/ci.yml").read_text()
+    wf = (ROOT / "docs/upstream-workflows/ci.yml").read_text()
     job = wf[wf.index("\n  linux-e2e:\n") :]
     job = job[: job.index("\n  swift:\n")]
     assert re.search(r"^\s+run: clients/linux/packaging/build-appimage-22\.04\.sh$", job, re.M), job
@@ -154,7 +154,7 @@ def test_docker_jobs_run_only_where_docker_is():
     takes LINUX_RUNNER_DOCKER, else ubuntu-latest: never LINUX_RUNNER or
     LINUX_RUNNER_HEAVY, whose runners may lack it."""
     docker_jobs = []
-    for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+    for wf in sorted([*(ROOT / "docs/upstream-workflows").glob("*.yml"), *(ROOT / ".github/workflows").glob("*.yml")]):
         for name, job in _jobs(wf.read_text()).items():
             runs = "\n".join(re.findall(r"^\s+(?:- )?run: .*$|^\s{10,}\S.*$", job, re.M))
             if not re.search(r"\bdocker\b|build-appimage-22\.04\.sh|smoke-appimage", runs):
@@ -176,7 +176,7 @@ def test_the_build_runs_the_check_right_after_building_the_client():
 
 
 def test_the_release_builds_the_appimage_on_ubuntu_22_04():
-    wf = (ROOT / ".github/workflows/release.yml").read_text()
+    wf = (ROOT / "docs/upstream-workflows/release.yml").read_text()
     job = wf[wf.index("\n  appimage:\n") :]
     job = job[: job.index("steps:")]
     assert re.search(r"^\s+runs-on: ubuntu-22\.04$", job, re.M), job

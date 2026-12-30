@@ -319,6 +319,9 @@ def workflows() -> list[str]:
     files = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
     if not files:
         return ["no workflows found in .github/workflows"]
+    # The original upstream workflows are inactive in the community fork,
+    # but their pins and policy remain subject to the same static audit.
+    files += sorted((ROOT / "docs" / "upstream-workflows").glob("*.y*ml"))
     problems = []
     for f in files:
         problems += workflow_problems(f)

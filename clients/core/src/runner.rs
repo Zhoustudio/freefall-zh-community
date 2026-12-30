@@ -268,6 +268,8 @@ pub fn run_with_output(
     // (Session::start fails otherwise); any other brain is named unverified.
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(&a.brain));
     let verified = cfg.owner_token.is_some();
+    cfg.require_task_receipt = cfg.platform.as_deref() == Some("windows")
+        && std::env::var("FREEFALL_ZH_STRICT_OWNER").as_deref() == Ok("1");
     cfg.mode = a.mode;
     cfg.hide_password_managers = !a.show_password_managers;
     if let Some(name) = &a.private {
@@ -484,8 +486,49 @@ impl OwnTask {
     }
 }
 
+/// Return terminal evidence only from the authenticated owner brain. Legacy
+/// clients retain the upstream state semantics; the Chinese launcher requires
+/// a receipt so missing or non-completed evidence cannot masquerade as success.
+fn terminal_receipt(
+    t: &crate::protocol::TaskUpdated,
+    owner_verified: bool,
+    required: bool,
+    log: &mut Vec<String>,
+) -> Option<Result<(), String>> {
+    if !matches!(t.state.as_str(), "done" | "stopped") {
+        return None;
+    }
+    let mut has_report = false;
+    if owner_verified {
+        if let Some(report) = &t.report {
+            let safe: String = report.chars()
+                .filter(|ch| *ch == '\n' || *ch == '\t' || !ch.is_control())
+                .collect();
+            has_report = !safe.trim().is_empty();
+            if has_report {
+                log.push(format!("任务书面回馈：\n{safe}"));
+            }
+        }
+    }
+    if t.state == "stopped" {
+        return Some(Err("task stopped".into()));
+    }
+    if !owner_verified {
+        return Some(if required {
+            Err("未取得可信任务回馈".into())
+        } else {
+            Ok(())
+        });
+    }
+    Some(match t.receipt_status.as_deref() {
+        Some("done") if has_report || !required => Ok(()),
+        None if !required => Ok(()),
+        _ => Err("任务未取得可靠完成回馈，请核查文字结果。".into()),
+    })
+}
+
 /// Answer the brain until the request's own task ends. `Ok` when it is done
-/// or the user pressed Esc twice (their own stop, reported as a line); an
+/// or, in legacy clients, the user pressed Esc twice (their own stop, reported as a line); an
 /// error when the brain stopped it or `budget` ran out. Another task's done
 /// or stop never ends the run. Polls take the remaining budget, so a huge
 /// `--seconds` never overflows an `Instant`.
@@ -509,7 +552,11 @@ fn wait_for_task<T: Transport>(
         }
         c.poll_user()?;
         if c.stopped() {
-            return Ok(());
+            return if c.cfg.require_task_receipt {
+                Err("task stopped by user".into())
+            } else {
+                Ok(())
+            };
         }
         // Coalesce a burst after its latest action. Let the regular check wait
         // at most one repaint, and never capture two frames back to back.
@@ -522,14 +569,23 @@ fn wait_for_task<T: Transport>(
         let timeout = remaining.min(due(response).saturating_sub(now));
         let event = c.pump(timeout.min(Duration::from_millis(100)))?;
         if c.stopped() {
-            return Ok(()); // Esc twice while a batch ran
+            return if c.cfg.require_task_receipt {
+                Err("task stopped by user".into())
+            } else {
+                Ok(())
+            }; // Esc twice while a batch ran
         }
         match event {
-            Some(BrainEvent::TaskUpdated(t)) if own.is_own(&t) => match t.state.as_str() {
-                "done" => return Ok(()),
-                "stopped" => return Err("task stopped".into()),
-                _ => {}
-            },
+            Some(BrainEvent::TaskUpdated(t)) if own.is_own(&t) => {
+                if let Some(result) = terminal_receipt(
+                    &t,
+                    c.owner_verified(),
+                    c.cfg.require_task_receipt,
+                    &mut c.log,
+                ) {
+                    return result;
+                }
+            }
             // The brain refused the request before any task existed: no task
             // will ever end, so stop now with its words instead of waiting
             // out --seconds and saying "timed out".
@@ -574,6 +630,124 @@ mod tests {
     use super::*;
 
     #[test]
+    fn community_receipt_needs_own_authenticated_terminal_evidence() {
+        use crate::protocol::TaskUpdated;
+        use serde_json::json;
+
+        let mut own = OwnTask::default();
+        let mut log = Vec::new();
+        let mut t = TaskUpdated {
+            task_id: json!(9),
+            state: "active".into(),
+            title: "test".into(),
+            origin: Some("user".into()),
+            report: Some("完成\u{1b}\n结果".into()),
+            receipt_status: Some("done".into()),
+        };
+        assert!(own.is_own(&t));
+        assert_eq!(terminal_receipt(&t, true, true, &mut log), None);
+        assert!(log.is_empty());
+        t.state = "done".into();
+        let mut other = t.clone();
+        other.task_id = json!(10);
+        other.origin = Some("model".into());
+        assert!(!own.is_own(&other));
+        assert!(terminal_receipt(&t, false, true, &mut log).unwrap().is_err());
+        assert!(log.is_empty());
+        assert_eq!(terminal_receipt(&t, false, false, &mut log), Some(Ok(())));
+        assert!(log.is_empty());
+        assert_eq!(terminal_receipt(&t, true, true, &mut log), Some(Ok(())));
+        assert_eq!(log[0], "任务书面回馈：\n完成\n结果");
+        for status in ["asked", "manual", "unknown", "error", "unverified", "timeout"] {
+            t.receipt_status = Some(status.into());
+            assert!(terminal_receipt(&t, true, true, &mut log).unwrap().is_err());
+        }
+        t.receipt_status = None;
+        assert!(terminal_receipt(&t, true, true, &mut log).unwrap().is_err());
+        assert_eq!(terminal_receipt(&t, true, false, &mut log), Some(Ok(())));
+        t.receipt_status = Some("done".into());
+        t.report = Some("   ".into());
+        assert!(terminal_receipt(&t, true, true, &mut log).unwrap().is_err());
+        t.state = "stopped".into();
+        assert!(terminal_receipt(&t, true, true, &mut log).unwrap().is_err());
+    }
+
+    #[test]
+    fn authenticated_community_task_uses_only_own_terminal_receipt() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::{Value, json};
+
+        for status in ["done", "asked", "manual", "unknown", "error", "timeout", "stopped"] {
+            let (transport, mut brain) = mem_pair();
+            let token = "a".repeat(64);
+            let server_token = token.clone();
+            let side = std::thread::spawn(move || {
+                let Some(Incoming::Text(create)) = brain.recv(Duration::from_secs(5)).unwrap() else {
+                    panic!("no create");
+                };
+                let create: Value = serde_json::from_str(&create).unwrap();
+                let d = &create["data"];
+                let nonce = d["owner_nonce"].as_str().unwrap();
+                assert_eq!(d["owner_proof"].as_str().unwrap(), owner::proof(&server_token, owner::Role::App, nonce));
+                assert!(d["capabilities"].as_array().unwrap().contains(&json!("task.receipt")));
+                let created = json!({"session":"s_1","brain":"test",
+                    "owner_proof":owner::proof(&server_token,owner::Role::Brain,nonce)});
+                brain.send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created)).unwrap();
+                for (i, task) in [
+                    json!({"task_id":2,"title":"unrelated","state":"done","origin":"model",
+                        "report":"must not appear","receipt_status":"done"}),
+                    json!({"task_id":1,"title":"user","state":"active","origin":"user",
+                        "report":"premature","receipt_status":"done"}),
+                    json!({"task_id":1,"title":"user","state":if status=="stopped" {"stopped"} else {"done"},
+                        "origin":"user","report":"终态回馈","receipt_status":status}),
+                ].iter().enumerate() {
+                    brain.send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, i as u64 + 2, task)).unwrap();
+                }
+                brain
+            });
+            let mut cfg = ClientConfig::new("test");
+            cfg.owner_token = Some(token);
+            cfg.require_task_receipt = true;
+            let mut c = Client::new(cfg, transport, fakes::backends(None).0);
+            c.start(Duration::from_secs(5)).unwrap();
+            assert!(c.owner_verified());
+            let _brain = side.join().unwrap();
+            let budget = Duration::from_secs(10);
+            let mut clock = std::iter::repeat_n(Duration::ZERO, 8);
+            let result = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
+            assert_eq!(result.is_ok(), status == "done", "{status}");
+            assert!(c.log.iter().any(|line| line.contains("终态回馈")));
+            assert!(!c.log.iter().any(|line| line.contains("must not appear") || line.contains("premature")));
+        }
+    }
+
+    #[test]
+    fn unverified_session_neither_requests_nor_accepts_community_receipts() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::{Value, json};
+
+        let (transport, mut brain) = mem_pair();
+        let mut cfg = ClientConfig::new("test");
+        cfg.require_task_receipt = true;
+        let mut c = Client::new(cfg, transport, fakes::backends(None).0);
+        assert_eq!(c.start(Duration::from_secs(1)).unwrap_err(), crate::session::NOT_OURS);
+        assert!(brain.recv(Duration::ZERO).unwrap().is_none());
+
+        let (transport, mut brain) = mem_pair();
+        let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+        brain.send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &json!({"session":"s_1","brain":"test"}))).unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        assert!(!c.owner_verified());
+        let Some(Incoming::Text(create)) = brain.recv(Duration::ZERO).unwrap() else {
+            panic!("no create");
+        };
+        let create: Value = serde_json::from_str(&create).unwrap();
+        assert!(!create["data"]["capabilities"].as_array().unwrap().contains(&json!("task.receipt")));
+    }
+
+    #[test]
     fn log_lines_prefix_each_line_and_count_repeats() {
         // public #907: a hidden Private-mode target logs one refusal per
         // capture; the exit print says it once with a count.
@@ -611,6 +785,7 @@ mod tests {
                 };
                 let create: Value = serde_json::from_str(&create).unwrap();
                 let data = &create["data"];
+                assert!(data["capabilities"].as_array().unwrap().contains(&json!("task.receipt")));
                 let nonce = data["owner_nonce"].as_str().unwrap().to_string();
                 assert_eq!(nonce.len(), 64);
                 assert_eq!(
@@ -631,6 +806,7 @@ mod tests {
             cfg.owner_token = Some(token.clone());
             let mut c = Client::new(cfg, transport, fakes::backends(None).0);
             let result = c.start(Duration::from_secs(5)).map(|_| ());
+            assert_eq!(c.owner_verified(), result.is_ok());
             brain_side.join().unwrap();
             result
         };

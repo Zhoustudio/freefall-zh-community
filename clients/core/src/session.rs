@@ -38,6 +38,8 @@ pub struct ClientConfig {
     /// the owner proof and fails unless the brain proves the same token, so
     /// nothing is captured for a program that only holds the port.
     pub owner_token: Option<String>,
+    /// The community preview requires a reliable terminal receipt.
+    pub require_task_receipt: bool,
     /// Black out password manager windows in every frame (on by default;
     /// `--show-password-managers` turns it off).
     pub hide_password_managers: bool,
@@ -53,6 +55,7 @@ impl ClientConfig {
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
+            require_task_receipt: false,
             hide_password_managers: true,
         }
     }
@@ -236,6 +239,7 @@ pub struct Client<T: Transport> {
     started: Instant,
     ids: u64,
     pub session: Option<String>,
+    owner_verified: bool,
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     /// Only ax.query needs the mask, and it always uses the newest frame.
@@ -308,6 +312,7 @@ impl<T: Transport> Client<T> {
             started: Instant::now(),
             ids: 0,
             session: None,
+            owner_verified: false,
             seq: 0,
             frames: VecDeque::new(),
             last_keep: None,
@@ -387,6 +392,10 @@ impl<T: Transport> Client<T> {
 
     /// Send `session.create` and wait for `session.created`.
     pub fn start(&mut self, timeout: Duration) -> Result<SessionCreated, String> {
+        self.owner_verified = false;
+        if self.cfg.require_task_receipt && self.cfg.owner_token.is_none() {
+            return Err(NOT_OURS.into());
+        }
         let mut modes = vec![Mode::DryRun];
         if self.cfg.mode != Mode::DryRun {
             modes.push(self.cfg.mode);
@@ -398,6 +407,11 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        }
+        // Request optional receipts only in a token-bound handshake. No response
+        // is acted on until the peer has proved the token below.
+        if self.cfg.owner_token.is_some() {
+            capabilities.push("task.receipt".to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -468,9 +482,14 @@ impl<T: Transport> Client<T> {
                 return Err(NOT_OURS.into());
             }
             self.handle(&BrainEvent::SessionCreated(c.clone()))?;
+            self.owner_verified = true;
             return Ok(c);
         }
         Err(format!("{NOT_OURS} (no session.created from the brain)"))
+    }
+
+    pub fn owner_verified(&self) -> bool {
+        self.owner_verified
     }
 
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
