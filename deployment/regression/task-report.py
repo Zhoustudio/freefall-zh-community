@@ -102,6 +102,15 @@ class ReportTest(unittest.IsolatedAsyncioTestCase):
     async def test_report_not_stale_on_active(self):
         self.assertNotIn("report", await self.session.call("task_status", id=self.task.id))
 
+    async def test_report_scrubs_known_typed_value(self):
+        from freefall.typed_text import remember
+        synthetic = "fixture-secret-not-a-real-password"
+        remember(synthetic, "password")
+        text = task_report("done", "background", result=RunResult("done", summary="已输入 " + synthetic))
+        self.assertNotIn(synthetic, text)
+        self.assertIn("typed", text)
+        self.assertIn("已输入", text)
+
     async def test_report_redacts_and_bounds(self):
         key = "-".join(["sk", "test", "0123456789abcdef"])
         with unittest.mock.patch.dict(os.environ, {"OPENAI_API_KEY": key}):

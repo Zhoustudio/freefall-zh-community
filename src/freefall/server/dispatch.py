@@ -1,9 +1,11 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import asyncio
 import base64
 import math
 import logging
 import os
+import time
 import uuid
 from contextlib import suppress
 from io import BytesIO
@@ -11,6 +13,7 @@ from io import BytesIO
 from PIL import Image
 from .. import draw
 from ..act.quartz import DryRunBackend
+from ..act.events import sync_held
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
@@ -143,6 +146,11 @@ class WireGate(SafetyGate):
         self.held = session.held
         self.line = session.typed_line
 
+    def target_app(self):
+        """The session's target app: element tables come from it only."""
+        target = getattr(self.s, "target_app", None)
+        return target if isinstance(target, str) else None
+
     def reported_held(self) -> set[str]:
         """Keys the client says are down (client.state `held`), named as the
         gate names them (mouse_left is the mouse). The Windows and Linux
@@ -178,6 +186,10 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        # Credentials, a signature, a payment or a second send: say which, it
+        # asks even with confirmations off.
+        if verdict.force and verdict.reason != target:
+            what += f" ({verdict.reason})"
         approved = await s.request(
             key,
             "confirm.request",
@@ -191,7 +203,7 @@ class WireGate(SafetyGate):
         return approved is True
 
     async def finalize(self, cmd, v):
-        v = self.ordered_verdict(cmd, v)
+        v = self.in_order_verdict(cmd, v)
         s = self.s
         await s.emit(
             "computer.safety.finished",
@@ -270,6 +282,10 @@ class WireSink(Executor):
         # last await before a line is posted.
         self.stopping = lambda: False
         self.releasing = lambda: False
+        # Drive: True when a key line would go to an app other than the one
+        # its task types into (SessionBrain.keys_elsewhere); an open's result.
+        self.keys_elsewhere = None
+        self.opened = lambda result: None
 
     async def execute(self, cmd, frame):
         s = self.s
@@ -290,6 +306,11 @@ class WireSink(Executor):
             return res
         s.validate_mode(s.mode)
         if stale(cmd, frame, s.ring.newest(), s.clock.now()):
+            return ExecResult(cmd, error="stale_target")
+        if self.keys_elsewhere is not None and await self.keys_elsewhere(cmd):
+            # Drive: another app is in front of the one this task types into
+            # (it took focus, or the app opened is still launching). Never
+            # posted: the keys would land in that app.
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
@@ -318,6 +339,10 @@ class WireSink(Executor):
                 # The line took the gate's fast path: no click or keys at the
                 # element's centre if AX focus fails (ax_focus_failed).
                 item["ax_only"] = True
+        if cmd.args.get("confirmed"):
+            # The user said yes to this line: the client types into a
+            # password field only then.
+            item["confirmed"] = True
         decided = s.clock.now()
         await s.label("Working")
         if self.stopping():
@@ -355,10 +380,14 @@ class WireSink(Executor):
         )
         result = ExecResult(cmd, posted_t=s.clock.now(), posted_client_t=client_t)
         observed = reply.get("observed")
+        if cmd.verb == "open" and isinstance(observed, dict) and observed.get("open") in OPEN_KINDS:
+            result.opened_kind = observed["open"]
         if cmd.verb == "open" and s.mode == "drive" and isinstance(observed, dict):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
+        if cmd.verb == "open":
+            self.opened(result)
         return result
 
 
@@ -366,6 +395,9 @@ class WireSink(Executor):
 # them, so another turn is safe. A safety denial, a failed post or anything
 # unknown still stops the task, and so does every refusal in Drive mode, where
 # the real pointer and keyboard are in play.
+# What a client's `observed.open` may say an `open` opened (docs/PROTOCOL.md).
+OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
+
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
@@ -379,8 +411,9 @@ RECOVERY_HINTS = {
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
-    "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
-    "and ask the user to switch to Drive mode.",
+    "does. Click it by its position, or type into it with type #N; for a password field, click it, then type "
+    '(type "text", not type #N); if it really needs focus, say so with say and ask the user to switch to Drive '
+    "mode.",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 _FOCUS_REOBSERVE = "browser key deferred: focus not established"
@@ -444,6 +477,8 @@ class SessionBrain(Brain):
         if isinstance(self.executor, WireSink):
             self.executor.stopping = self._stopping
             self.executor.releasing = lambda: self._releasing
+            self.executor.keys_elsewhere = self.keys_elsewhere
+            self.executor.opened = self._key_app_opened
 
     def frontmost_app(self):
         """The client's last report (client.state); None in Private mode when
@@ -483,6 +518,11 @@ class SessionBrain(Brain):
         return bundle
 
     def _note_focus_moved(self):
+        if self._keys_refused:
+            # keys_elsewhere refused the line: it was never posted, so focus
+            # did not move, and no client report will ever name its id.
+            self._keys_refused = False
+            return
         # Kept on the session, not this brain: each task (and each Insert)
         # gets a new brain, and the client's report may predate any of them.
         super()._note_focus_moved()
@@ -555,7 +595,7 @@ class SessionBrain(Brain):
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
         if not s.local:
-            self.executor.held.keys = list(s.state.get("held", []))
+            sync_held(self.executor.held, s.state.get("held", []))
         s.serial += 1
         s.cmd_id = f"c_{s.serial:012d}"
         # Where the line will act, so the overlay can fly there while the gate
@@ -611,7 +651,7 @@ class SessionBrain(Brain):
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
                 logging.getLogger(__name__).warning("Freefall stopped: %s", safe_refusal_category(error, timing.extra.get("verdict")))
-                self.killswitch.trigger("command failed or denied")
+                self.killswitch.trigger(timing.extra.get("stop_reason") or "command failed or denied")
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -685,7 +725,114 @@ class SessionBrain(Brain):
                 await self.report(t)
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
+    # Drive: the app this task's key lines go to. The session's target app
+    # when it has one; else the app in front when the task's first turn
+    # started, then the app each open line brought up (opened_app). None: the
+    # next fresh report names it (a link or a folder opened, no report yet).
+    _key_app: str | None = None
+    _key_anchored = False
+    _keys_refused = False  # the last key line was refused here (_note_focus_moved)
+
+    def fresh_front(self):
+        """The front app the client reported after the last line that moved
+        focus ran, else None. A report's `ax_focus.after_cmd` names the last
+        line the client had run when it read the screen: at or past that
+        line, the report is fresh (it can arrive just before that line's
+        result). A report without one counts only when it arrived after that
+        line's result. With a target app the client names only the target,
+        and None means another app is in front."""
+        s = self.executor.s
+        name = s.state.get("frontmost_app")
+        if not isinstance(name, str):
+            return None
+        focus = s.state.get("ax_focus")
+        after = focus.get("after_cmd") if isinstance(focus, dict) else None
+        if after is not None:
+            serial = _cmd_serial(after)
+            if serial < getattr(s, "focus_moved_serial", 0) or serial > s.serial:
+                return None
+        elif getattr(s, "state_t", 0.0) <= getattr(s, "focus_moved_t", 0.0):
+            return None
+        return name
+
+    def _key_app_opened(self, result):
+        if self.executor.s.mode != "drive":
+            return
+        if result.opened_app:
+            self._key_app = result.opened_app
+        elif result.opened_kind == "app":
+            # A cold launch: the client names the opened app only once it is
+            # in the running list, which lags just after a launch. Expect the
+            # name asked for (a case-blind match); the first fresh report
+            # that names it gives its real name.
+            self._key_app = _clean_text(result.command.args.get("text", ""))[:80] or None
+        else:
+            self._key_app = None  # a link or a folder: the next fresh report names the app
+
+    async def keys_elsewhere(self, cmd) -> bool:
+        """Drive: a press, type or key hold goes to the app in front. True
+        (refuse the line, as a stale target) unless a fresh client report names
+        the app this task types into. A late report is waited for, up to
+        FOCUS_REPORT_LAG_S, as a stale element press waits for its frame.
+        Only clients that report the front app (the Mac app): Windows and
+        Linux send no front app, and their lines run as before. A release
+        always runs."""
+        s = self.executor.s
+        self._keys_refused = False  # asked for every line sent: only this line's refusal counts
+        keys = cmd.verb in ("type", "press") or (cmd.verb == "hold" and cmd.args.get("key") != "mouse")
+        if (
+            not keys
+            or s.mode != "drive"
+            or getattr(s, "platform", None) in ("windows", "linux")
+            or "frontmost_app" not in s.state
+        ):
+            return False
+        expected = s.target_app or self._key_app
+        t0 = time.monotonic()
+        deadline = t0 + FOCUS_REPORT_LAG_S
+        while True:
+            front = self.fresh_front()
+            if front is not None and (expected is None or front.casefold() == expected.casefold()):
+                if not s.target_app:
+                    self._key_app = front
+                # App names and the verb only: never the line (typed text).
+                self._log(
+                    "keys_front",
+                    verb=cmd.verb,
+                    expected=expected,
+                    front=front,
+                    waited_s=round(time.monotonic() - t0, 3),
+                )
+                return False
+            if time.monotonic() >= deadline or self._stopping():
+                break
+            await asyncio.sleep(0.05)
+        name = s.state.get("frontmost_app")
+        shown = _clean_text(name)[:80] if isinstance(name, str) else ""  # the client's text, for the planner only
+        self._log("keys_front", verb=cmd.verb, expected=expected, front=front, reported=shown, refused=True)
+        self._keys_refused = True
+        expected = _clean_text(expected)[:80] if expected else ""
+        if expected and shown and shown.casefold() != expected.casefold():
+            self.feedback.append(
+                f"{cmd.raw} did not run: {shown} is in front, not {expected}, so its keys would have gone to "
+                f'{shown}. Write open "{expected}" to go back first, or open "{shown}" if that is the app you need.'
+            )
+        else:
+            self.feedback.append(
+                f"{cmd.raw} did not run: the app in front is not known yet. Look at the screen, and open the "
+                "app you mean before typing."
+            )
+        return True
+
     async def _turn(self, turn):
+        if not self._key_anchored:
+            # The app the first turn plans for: the fresh report, else the
+            # last one the client sent (what the planner's screen shows).
+            # Never left to the first report after the task's own input, which
+            # may already name an app that took focus meanwhile.
+            self._key_anchored = True
+            name = self.executor.s.state.get("frontmost_app")
+            self._key_app = self.fresh_front() or (name if isinstance(name, str) else None)
         result = await super()._turn(turn)
         await self.report_updates()
         return result
@@ -706,6 +853,9 @@ class SessionBrain(Brain):
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
         self.task = "Direct commands"
+        # The gate names what a pixel click lands on from this table (a
+        # password field, a Pay button), as in a model turn.
+        self.table, self._table_for = table, frame.seq
         # Keys an earlier act holds down turn these lines into chords, as in a turn.
         self._planned_held = set(self.gate.held)
         with self.acting():
@@ -721,6 +871,7 @@ class SessionBrain(Brain):
                         # the batch may have opened a dialog.
                         newest = self.ring.newest() or frame
                         self.table = await self.elements.wait_for(newest.seq, frame.width, frame.height)
+                        self._table_for = newest.seq
                     t = self.clock.now()
                     await self._dispatch(cmd, ActionTiming(1, i, cmd.raw, frame.t, t, t, t, t), frame)
                     last = self.timings[-1].extra

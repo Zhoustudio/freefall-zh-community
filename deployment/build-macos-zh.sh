@@ -10,8 +10,8 @@ if [[ -n "${FREEFALL_DIST_SUBDIR:-}" ]]; then
   OUTPUT="$OUTPUT/$FREEFALL_DIST_SUBDIR"
 fi
 DEST="$OUTPUT/Freefall.app"
-DMG_SHA=2a86c581c55e96d7a2e3fcbcff136808734fe26e5398c5364826ddaafe6a7a97
-URL=https://github.com/walidboulanouar/freefall/releases/download/v0.3.0/Freefall-macOS.dmg
+DMG_SHA=bc37dc6cbb36a2012c6d833a562198d22c6b5311a3845b37b33a27eaf754af58
+URL=https://github.com/walidboulanouar/freefall/releases/download/v0.3.2/Freefall-macOS.dmg
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || fail "仅支持 Apple 芯片 Mac"
 [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]] || fail "需要 macOS 14 或以上"
@@ -62,9 +62,17 @@ cp -X "$ROOT"/app/Resources/zh-Hans.lproj/*.strings "$STAGE/Contents/Resources/z
 plutil -lint "$STAGE/Contents/Info.plist" >/dev/null
 PYTHON="$STAGE/Contents/Resources/brain/python/bin/python3.13"
 PKG="$STAGE/Contents/Resources/brain/python/lib/python3.13/site-packages/freefall"
-for rel in server/dispatch.py server/session.py server/continuation.py brain/prompt.py brain/loop.py brain/progress_budget.py safety/gate.py instant.py native_facts.py update.py cli.py; do
+# Overlay the complete reviewed package from this checkout, rather than an
+# incomplete hard-coded list of modules from the previous upstream release.
+# All source code is from a committed tree, never personal application data.
+find "$PKG" -type d -name __pycache__ -prune -exec rm -rf {} +
+(cd "$ROOT/src/freefall" && find . -type f -name '*.py' -print0) | while IFS= read -r -d '' rel; do
+  mkdir -p "$PKG/$(dirname "$rel")"
   cp -X "$ROOT/src/freefall/$rel" "$PKG/$rel"
   "$PYTHON" -BI -c 'import py_compile,sys; py_compile.compile(sys.argv[1],doraise=True,invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)' "$PKG/$rel"
+done
+/usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.3.2' "$STAGE/Contents/Info.plist"
+"$PYTHON" -BI -c 'import py_compile,sys; py_compile.compile(sys.argv[1],doraise=True,invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)' "$PKG/$rel"
 done
 "$PYTHON" -BI -c 'from freefall.brain.prompt import ELEMENT_PROMPT; from freefall.server.dispatch import safe_refusal_category as f; assert "AXIncrementor" in ELEMENT_PROMPT and f("ax_date_unverified",None)=="ax_date_unverified"'
 # Validate the actual packaged Python parser (no provider/HTTP calls).
