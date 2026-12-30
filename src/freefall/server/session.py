@@ -1386,7 +1386,7 @@ class Session:
     def describe(self, t):
         if t is None:
             raise ValueError("unknown task")
-        return dict(
+        d = dict(
             task_id=t.id,
             title=t.title,
             state="stopped" if t.id in self.stopped else self.task_state(t),
@@ -1395,6 +1395,9 @@ class Session:
             # memory keeps only these, never a task the model added.
             origin="user" if t.id in self.user_tasks else "model",
         )
+        if self.owner and "task.receipt" in self.capabilities:
+            d.update(self.receipt_fields(t, d["state"]))
+        return d
 
     def save_receipt(self, task_id, status, brain=None, result=None, reason="", mode=None):
         from .task_receipt import task_report
@@ -1407,13 +1410,22 @@ class Session:
         except Exception:
             self.task_receipts.pop(task_id, None)
 
+    def receipt_fields(self, t, state):
+        # A planner can mark its current task done before the actual run ends.
+        # Never send a terminal receipt on active or queued tasks.
+        if state not in ("done", "stopped"):
+            return {}
+        if t.id in self.task_receipts:
+            status, report = self.task_receipts[t.id]
+        else:
+            from .task_receipt import task_report
+
+            status = "stopped" if state == "stopped" else "asked" if t.id in self.asked else "unknown"
+            report = task_report(status, "unknown", reason="未记录本次实际执行的完整回馈。")
+        return dict(receipt_status=status, report=report)
+
     def describe_mcp(self, t):
-        """`describe` plus `outcome`, for MCP clients only (the app's
-        task.updated schema stays as it is): how a finished task ended.
-        "needs_input" when its last run ended on a question to the user (a
-        say line, public #1164): the caller should bring the question back,
-        not read the task as done. "completed", "stopped", and None while it
-        is active or queued. state, notes and task_id are unchanged."""
+        """MCP keeps its existing outcome separately from the community receipt."""
         d = self.describe(t)
         if d["state"] == "stopped":
             d["outcome"] = "stopped"
@@ -1421,18 +1433,7 @@ class Session:
             d["outcome"] = "needs_input" if t.id in self.asked else "completed"
         else:
             d["outcome"] = None
-        if d["outcome"] is not None:
-            from .task_receipt import task_report
-
-            # Old/externally closed tasks may have no native run evidence.
-            # Preserve upstream outcome for callers, but never promote those
-            # tasks to successful community receipts.
-            if t.id in self.task_receipts:
-                status, report = self.task_receipts[t.id]
-            else:
-                status = "stopped" if d["outcome"] == "stopped" else "asked" if d["outcome"] == "needs_input" else "unknown"
-                report = task_report(status, "unknown", reason="未记录本次实际执行的完整回馈。")
-            d.update(receipt_status=status, report=report)
+        d.update(self.receipt_fields(t, d["state"]))
         return d
 
     async def publish_tasks(self, completed=None, candidate=None):
@@ -1448,6 +1449,9 @@ class Session:
                 self._last_note_id = note_id
             for t in self.tasks.list():
                 version = (self.task_state(t), t.id in self.stopped, t.id in self.user_tasks)
+                if self.owner and "task.receipt" in self.capabilities:
+                    # A manual close can change a receipt while state remains done.
+                    version += (t.id in self.asked, self.task_receipts.get(t.id))
                 routine = t.id == completed and candidate is not None
                 if not routine and self._published_tasks.get(t.id) == version:
                     continue

@@ -493,6 +493,65 @@ public enum OwnWindowFilter: Equatable, Sendable {
 
 // MARK: - The answer card's text
 
+/// Strict, display-only Markdown tables. Unrecognized or malformed lines
+/// remain text, including fenced code. Never infer values or add links.
+public struct AnswerTable: Equatable, Sendable {
+    public let headers: [String]
+    public let rows: [[String]]
+
+    /// Four columns fit the narrow answer surface; wider tables repeat the
+    /// first column as the stable row label, with no missing values.
+    public var columnGroups: [[Int]] {
+        stride(from: 1, to: headers.count, by: 3).map { start in
+            [0] + Array(start..<min(start + 3, headers.count))
+        }
+    }
+
+    public enum Section: Equatable, Sendable {
+        case text(String)
+        case table(AnswerTable)
+    }
+
+    private static func cells(_ raw: String) -> [String]? {
+        let s = raw.trimmingCharacters(in: .whitespaces)
+        guard s.hasPrefix("|"), s.hasSuffix("|"), s.count >= 3 else { return nil }
+        var result: [String] = [], cell = "", escaped = false
+        for c in s.dropFirst().dropLast() {
+            if escaped { cell.append(c == "|" ? "|" : "\\" + String(c)); escaped = false }
+            else if c == "\\" { escaped = true }
+            else if c == "|" { result.append(cell.trimmingCharacters(in: .whitespaces)); cell = "" }
+            else { cell.append(c) }
+        }
+        if escaped { cell.append("\\") }
+        result.append(cell.trimmingCharacters(in: .whitespaces))
+        return (2...12).contains(result.count) ? result : nil
+    }
+
+    public static func sections(_ text: String) -> [Section] {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var out: [Section] = [], plain: [String] = [], i = 0, fenced = false
+        func flush() {
+            if !plain.isEmpty { out.append(.text(plain.joined(separator: "\n"))); plain.removeAll() }
+        }
+        while i < lines.count {
+            if lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") { fenced.toggle() }
+            if !fenced, i + 2 < lines.count, let h = cells(lines[i]), h.allSatisfy({ !$0.isEmpty }),
+               let sep = cells(lines[i+1]), sep.count == h.count,
+               sep.allSatisfy({ $0.range(of: #"^:?-{3,}:?$"#, options: .regularExpression) != nil }) {
+                var rows: [[String]] = [], j = i + 2
+                while j < lines.count, let row = cells(lines[j]), row.count == h.count {
+                    rows.append(row); j += 1
+                }
+                if !rows.isEmpty {
+                    flush(); out.append(.table(AnswerTable(headers: h, rows: rows))); i = j; continue
+                }
+            }
+            plain.append(lines[i]); i += 1
+        }
+        flush(); return out
+    }
+}
+
 /// A small Markdown subset for the written answer: headings, paragraphs,
 /// bullets, numbered steps, code blocks and rules. Inline `code` and
 /// **bold** are left for the view (AttributedString).
@@ -503,8 +562,18 @@ public enum AnswerBlock: Equatable, Sendable {
     case numbered(n: Int, text: String)
     case code(String)
     case rule
+    case table(AnswerTable)
 
     public static func parse(_ text: String) -> [AnswerBlock] {
+        AnswerTable.sections(text).flatMap { section in
+            switch section {
+            case .text(let raw): return parseProse(raw)
+            case .table(let table): return [.table(table)]
+            }
+        }
+    }
+
+    private static func parseProse(_ text: String) -> [AnswerBlock] {
         var out: [AnswerBlock] = []
         var para: [String] = []
         var code: [String]?

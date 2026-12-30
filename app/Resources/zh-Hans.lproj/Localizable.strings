@@ -2453,3 +2453,25 @@
 
 "Return to ready after Stop" = "停止后恢复就绪";
 "Restores ready only after a stopped task is acknowledged; never restarts the old task." = "确认任务已停止后恢复就绪，不会重新启动旧任务。";
+
+"Waiting for your reply" = "等待你的补充";
+
+"Closed manually (unverified)" = "手动关闭（未经核验）";
+
+"Completion unverified" = "未通过完成核验";
+
+"Simulation completed" = "模拟完成（未实际操作）";
+
+"Guidance completed" = "指导完成（未实际操作）";
+
+"Unknown status" = "状态未知";
+
+"Interrupted" = "执行中断";
+
+"In progress" = "执行中";
+
+"Completed" = "已完成";
+
+"Queued" = "排队中";
+
+"Stopped" = "已停止";

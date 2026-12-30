@@ -518,3 +518,44 @@ func aRefusedBulletOrCallTypingLineKeepsItsReason(line: String, prefix: String) 
     TaskBook.update(TaskUpdated(taskID: "1", state: "done", title: "search YouTube"), session: "s_b", mode: "background", in: &s.tasks)
     #expect(s.current == nil)
 }
+
+@Test func communityReceiptLifecycleAndLegacyHistory() throws {
+    var tasks: [TaskRecord] = []
+    let start = Date(timeIntervalSince1970: 123)
+    let asked = TaskUpdated(taskID: "1", state: "done", title: "虚构", report: "你的出发日期？", receiptStatus: "asked")
+    TaskBook.update(asked, session: "a", mode: "background", in: &tasks, now: start)
+    #expect(tasks[0].historyStatus.glyph == .waiting)
+    #expect(!tasks[0].landed)
+    #expect(tasks[0].report == "你的出发日期？")
+    let manual = TaskUpdated(taskID: "1", state: "done", title: "虚构", report: "手动关闭", receiptStatus: "manual")
+    TaskBook.update(manual, session: "a", mode: "background", in: &tasks, now: start)
+    #expect(!tasks[0].landed && tasks[0].historyStatus.glyph == .todo)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "active", title: "虚构"), session: "a", mode: "background", in: &tasks, now: start)
+    #expect(tasks[0].report == nil && tasks[0].receiptStatus == nil && tasks[0].ended == nil)
+    TaskBook.record(step("1", "type synthetic-typed-secret"), session: "a", in: &tasks)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "done", title: "虚构", report: "结果 synthetic-typed-secret", receiptStatus: "done"), session: "a", mode: "background", in: &tasks, now: start)
+    #expect(tasks[0].landed)
+    #expect(tasks[0].persisted.report?.contains("synthetic-typed-secret") == false)
+    let encoded = try JSONEncoder().encode(tasks[0].persisted)
+    #expect(!String(decoding: encoded, as: UTF8.self).contains("synthetic-typed-secret"))
+    let restored = try JSONDecoder().decode(TaskRecord.self, from: encoded)
+    #expect(restored.receiptStatus == "done")
+    let legacy = """
+    {"id":"old","title":"旧任务","state":"done","started":700000000,"mode":"background","notes":[],"steps":[],"outcome":"needs_input","report":"任务状态：等待你的补充"}
+    """
+    let previous = try JSONDecoder().decode(TaskRecord.self, from: Data(legacy.utf8))
+    #expect(previous.historyStatus.glyph == .waiting && !previous.landed)
+}
+
+@Test func communityReceiptWireOptionalFields() throws {
+    let terminal = """
+    {"task_id":1,"title":"虚构结果","state":"done","report":"完整结果","receipt_status":"manual"}
+    """
+    let decoded = try JSONDecoder().decode(TaskUpdated.self, from: Data(terminal.utf8))
+    #expect(decoded.task_id == "1" && decoded.report == "完整结果" && decoded.receipt_status == "manual")
+    let legacy = """
+    {"task_id":"2","title":"old","state":"done"}
+    """
+    let old = try JSONDecoder().decode(TaskUpdated.self, from: Data(legacy.utf8))
+    #expect(old.report == nil && old.receipt_status == nil)
+}

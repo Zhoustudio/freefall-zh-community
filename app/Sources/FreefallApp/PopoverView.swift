@@ -82,6 +82,10 @@ struct PopoverView: View {
                 Divider().overlay(P.hairline)
                 now(t).padding(14)
             }
+            if state.current == nil, let report = state.recent.first?.persisted.report {
+                Divider().overlay(P.hairline)
+                TaskReportCard(report: report, compact: true, openHistory: openHistory).padding(14)
+            }
             Divider().overlay(P.hairline)
             recent.padding(14)
         }
@@ -418,7 +422,7 @@ struct PopoverView: View {
                 }
                 .frame(height: 26)
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(t.historyStatus.label)
+                .accessibilityValue(L(t.historyStatus.label))
             }
         }
     }

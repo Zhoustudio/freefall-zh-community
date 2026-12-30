@@ -431,6 +431,7 @@ public final class ClientSession {
     var capabilities: [String] {
         var c = Freefall.capabilities
         if overlay != nil {
+            c.append("task.receipt")  // optional, owner-authenticated terminal receipt
             c.append("say.stream")  // the bubble shows a say line's words as they stream
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -1901,7 +1902,8 @@ public final class ClientSession {
                 let next = Self.linkBrowserOwner(tracked: openedForTask, id: t.task_id, state: t.state)
                 openedForTask = next.owner
                 if next.forget { work.async { [executor] in executor.openedApp = nil } }
-                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                if t.state == "done", t.receipt_status == nil || t.receipt_status == "done",
+                   overlay?.model.state != .error { overlay?.model.set(state: .done) }
                 noteTask(t)
                 events.task(t)
             }

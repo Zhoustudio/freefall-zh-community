@@ -517,6 +517,48 @@ struct AnswerCard: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Palette.surfaceSunken))
         case .rule:
             Divider()
+        case .table(let table):
+            ComparisonTableView(table: table)
+        }
+    }
+}
+
+/// Shared native table for the overlay and task receipt. Plain cells are
+/// selectable, not active links. Every column remains visible in narrow groups.
+public struct ComparisonTableView: View {
+    public let table: AnswerTable
+    public init(table: AnswerTable) { self.table = table }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Keep the comparison anchor in every group instead of hiding
+            // columns behind a horizontal scroller in the narrow answer card.
+            ForEach(Array(table.columnGroups.enumerated()), id: \.offset) { _, indices in
+                Grid(alignment: .topLeading, horizontalSpacing: 1, verticalSpacing: 1) {
+                    row(indices.map { table.headers[$0] }, header: true)
+                    ForEach(Array(table.rows.enumerated()), id: \.offset) { _, cells in
+                        row(indices.map { cells[$0] }, header: false)
+                    }
+                }
+                .background(Theme.Palette.ink.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .accessibilityLabel("方案对比")
+    }
+
+    private func row(_ cells: [String], header: Bool) -> some View {
+        GridRow {
+            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                Text(verbatim: cell)
+                    .font(.system(size: 12, weight: header ? .semibold : .regular))
+                    .foregroundStyle(Theme.Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(7)
+                    .frame(width: 86, alignment: .topLeading)
+                    .background(header ? Theme.Palette.surfaceSunken : Theme.Palette.surface)
+                    .textSelection(.enabled)
+            }
         }
     }
 }

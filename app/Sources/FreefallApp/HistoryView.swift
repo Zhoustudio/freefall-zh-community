@@ -1,3 +1,4 @@
+import FreefallCore
 import FreefallClient
 import SwiftUI
 
@@ -72,7 +73,7 @@ struct HistoryView: View {
         }
         .frame(height: 34)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(t.historyStatus.label)
+        .accessibilityValue(L(t.historyStatus.label))
     }
 
     func detail(_ t: TaskRecord) -> some View {
@@ -83,6 +84,10 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(t.title).font(T.title).foregroundStyle(P.ink)
                     Text(meta(t, waited: waited)).font(T.caption).foregroundStyle(P.ink2)
+                    Text(L(t.historyStatus.label)).font(T.caption).foregroundStyle(P.ink2)
+                }
+                if let report = t.persisted.report {
+                    TaskReportCard(report: report)
                 }
                 if !t.notes.isEmpty {
                     Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
@@ -212,5 +217,44 @@ struct Hatch: View {
                 x += 4
             }
         }
+    }
+}
+
+/// One task receipt; the clipboard always holds the exact full text.
+struct TaskReportCard: View {
+    let report: String
+    var compact = false
+    var openHistory: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "doc.text").foregroundStyle(P.canopy)
+                Text("任务回馈").font(T.body).foregroundStyle(P.ink)
+                Spacer()
+                Button("复制全文") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(report, forType: .string)
+                }.buttonStyle(LinkButton())
+                if let openHistory { Button("查看全文", action: openHistory).buttonStyle(LinkButton()) }
+            }
+            if compact {
+                Text(report).font(T.body).foregroundStyle(P.ink2)
+                    .lineLimit(8).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(Array(AnswerTable.sections(report).enumerated()), id: \.offset) { _, section in
+                    switch section {
+                    case .text(let text):
+                        Text(verbatim: text).font(T.body).foregroundStyle(P.ink2)
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    case .table(let table):
+                        ComparisonTableView(table: table)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
     }
 }

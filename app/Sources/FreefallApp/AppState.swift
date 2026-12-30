@@ -36,15 +36,35 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var ended: Date?
     var mode: String
     var notes: [String] = []
+    var report: String? = nil
+    var receiptStatus: String? = nil
+    var outcome: String? = nil  // older community history only
     var steps: [Step] = []
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
-    var landed: Bool { state == "done" }
+    var endedVerdict: String? {
+        if let receiptStatus { return receiptStatus }
+        if outcome == "needs_input" || report?.hasPrefix("任务状态：等待你的补充") == true { return "asked" }
+        if let report {
+            if report.hasPrefix("任务状态：已完成") || report.hasPrefix("任务状态：模拟完成")
+                || report.hasPrefix("任务状态：指导完成") { return "done" }
+            if report.hasPrefix("任务状态：手动") { return "manual" }
+            return "unknown"
+        }
+        return outcome == "completed" ? "done" : nil
+    }
+    var landed: Bool { state == "done" && (endedVerdict == nil || endedVerdict == "done") }
 
     var historyStatus: (glyph: Step.Status, label: String) {
         switch state {
         case "active": return (.active, "In progress")
         case "queued": return (.todo, "Queued")
-        case "done": return (.done, "Completed")
+        case "done":
+            switch endedVerdict {
+            case "asked": return (.waiting, "Waiting for your reply")
+            case "manual", "dismissed": return (.todo, "Closed manually (unverified)")
+            case nil, "done": return (.done, mode == "dry-run" && endedVerdict == "done" ? "Simulation completed" : mode == "guide" && endedVerdict == "done" ? "Guidance completed" : "Completed")
+            default: return (.failed, "Completion unverified")
+            }
         case "stopped": return (.failed, "Stopped")
         case "interrupted": return (.failed, "Interrupted")
         default: return (.todo, "Unknown status")
@@ -75,11 +95,21 @@ enum TaskBook {
             tasks[i].state = t.state
             tasks[i].title = t.title
             if let n = t.notes { tasks[i].notes = n }
-            if t.state == "done" || t.state == "stopped" { tasks[i].ended = tasks[i].ended ?? now }
+            if t.state == "done" || t.state == "stopped" {
+                tasks[i].ended = tasks[i].ended ?? now
+                tasks[i].report = t.report
+                tasks[i].receiptStatus = t.receipt_status
+            } else {
+                tasks[i].ended = nil
+                tasks[i].report = nil
+                tasks[i].receiptStatus = nil
+            }
+            tasks[i].outcome = nil
         } else {
             let ended: Date? = t.state == "done" || t.state == "stopped" ? now : nil
             tasks.insert(TaskRecord(id: UUID().uuidString, run: key, title: t.title, state: t.state, started: now, ended: ended,
-                                    mode: mode, notes: t.notes ?? []), at: 0)
+                                    mode: mode, notes: t.notes ?? [], report: ended == nil ? nil : t.report,
+                                    receiptStatus: ended == nil ? nil : t.receipt_status), at: 0)
         }
         tasks = retainingHistory(tasks, session: session)
     }
@@ -2068,6 +2098,9 @@ final class AppState: ObservableObject {
         if w.id == nil { w.id = t.task_id; firstTaskWatch = w }
         guard t.task_id == w.id, t.state == "done" || t.state == "stopped" else { return }
         firstTaskWatch = nil
+        // The native receipt is displayed separately even when a task ends
+        // by asking or is manually closed. Do not replace it with a generic success.
+        if t.report != nil { return }
         guard answer == w.answerBefore,
               let text = FirstTask.result(title: t.title, state: t.state, dryRun: w.dryRun, note: t.notes?.last) else { return }
         showProblem(text)  // "What happened", with no Insert: a status, not text to type
@@ -2322,6 +2355,7 @@ extension TaskRecord {
             r.steps[i].error = r.steps[i].error.map(scrubber.scrub)
         }
         if !notes.isEmpty { r.notes = notes.map(scrubber.scrub) }
+        r.report = report.map(scrubber.scrub)
         r.title = HistoryTyping.redactTitle(title, values: typed)
         return r
     }

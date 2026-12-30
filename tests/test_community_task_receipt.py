@@ -115,3 +115,52 @@ def test_unrun_queue_receipt():
         finally:
             await s.close()
     asyncio.run(run())
+
+@pytest.mark.parametrize("owner,opt_in", [(False, False), (False, True), (True, False), (True, True)])
+def test_app_receipt_opt_in_and_same_state_update(owner, opt_in):
+    async def run():
+        s = Session(Config())
+        s.ws = SimpleNamespace()
+        s.emit = AsyncMock()
+        s.owner = owner
+        if opt_in:
+            s.capabilities.add("task.receipt")
+        enabled = owner and opt_in
+        try:
+            t = s.tasks.add("fixture", activate=True)
+            s.current = t.id
+            s.tasks.done(t.id)
+            s.save_receipt(t.id, "done")
+            await s.publish_tasks()
+            active = s.emit.call_args.kwargs
+            assert active["state"] == "active" and "report" not in active
+            s.current = None
+            s.asked.add(t.id)
+            s.save_receipt(t.id, "asked")
+            await s.publish_tasks()
+            terminal = s.emit.call_args.kwargs
+            assert terminal["state"] == "done" and "outcome" not in terminal
+            assert ("report" in terminal) == enabled
+            if enabled:
+                assert terminal["receipt_status"] == "asked"
+                assert "等待你的补充" in terminal["report"]
+            before = s.emit.call_count
+            await s.publish_tasks()
+            assert s.emit.call_count == before
+            await s.receive(json.dumps({"type":"task.finish", "data":{"task_id":t.id}}))
+            if enabled:
+                assert s.emit.call_count == before + 1
+                assert s.emit.call_args.kwargs["receipt_status"] == "manual"
+            else:
+                assert s.emit.call_count == before
+            assert (await s.call("task_status", id=t.id))["receipt_status"] == "manual"
+            # Reactivation and a terminal update never retain the old receipt.
+            s.tasks.activate(t.id)
+            s.task_receipts.pop(t.id, None)
+            await s.publish_tasks()
+            assert s.emit.call_args.kwargs["state"] == "active"
+            assert "report" not in s.emit.call_args.kwargs
+        finally:
+            s.ws = None
+            await s.close()
+    asyncio.run(run())

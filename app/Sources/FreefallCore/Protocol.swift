@@ -848,12 +848,16 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
     /// "user" when the user started it (typed, spoken, re-activated); "model"
     /// for a task the model added. Memory keeps only "user" tasks.
     public var origin: String?
-    public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil) {
+    public var report: String?
+    public var receipt_status: String?
+    public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil, report: String? = nil, receiptStatus: String? = nil) {
         self.task_id = taskID
         self.state = state
         self.title = title
         self.notes = notes
         self.origin = origin
+        self.report = report
+        self.receipt_status = receiptStatus
     }
 
     public var startedByUser: Bool { origin == "user" }
@@ -877,6 +881,8 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
         }
         origin = try? c.decode(String.self, forKey: .origin)
         routine = try? c.decode(RoutinePlan.self, forKey: .routine)
+        report = try? c.decode(String.self, forKey: .report)
+        receipt_status = try? c.decode(String.self, forKey: .receipt_status)
     }
 }
 
