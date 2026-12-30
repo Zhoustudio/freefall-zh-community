@@ -3048,7 +3048,7 @@ public final class Executor {
             if (mode == .background || (mode == .drive && restrictClicksToTarget)),
                node.role == "AXIncrementor", let area = node.dateArea, !node.isSecure {
                 guard let value = DateSegmentInput.value(text),
-                      let process = keyTarget(), process.pid == pid, targetAlive(process),
+                      let process = boundTarget(), process.pid == pid, targetAlive(process),
                       shouldContinue(), held.isEmpty,
                       let group = node.parent, group.pid == pid,
                       let old = node.value.flatMap(Int.init) else {
@@ -3088,7 +3088,7 @@ public final class Executor {
                     return true
                 }
                 func bound() -> Bool {
-                    shouldContinue() && held.isEmpty && targetAlive(process) && keyTarget() == process &&
+                    shouldContinue() && held.isEmpty && targetAlive(process) && boundTarget() == process && keyTarget() == process &&
                     sameDate(node) && elementApp() == pid && (mode != .drive || (frontmostPID() == pid && center.map { topPID($0) == pid } == true)) && ElementCheck.changed(expected, ElementReader.snapshot(node)) == nil &&
                     zip(peers, baseline).allSatisfy { sameDate($0.0) && $0.0.value.flatMap(Int.init) == $0.1 }
                 }

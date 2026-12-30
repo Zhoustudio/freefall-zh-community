@@ -309,6 +309,25 @@ import Testing
         #expect(poster.log.contains { $0.0.kind == .unicode })
     }
 
+    @Test func dateStepExtraFocusGuardIsCheckedAgainAtTheActualKey() {
+        for mode in [InputMode.drive, .background] {
+            let (e, poster) = executor(mode)
+            // Background resolves its process by app name; no actual app in
+            // this fixture. Its whole-screen path posts to the stub front pid.
+            if mode == .background { e.targetApp = nil }
+            var checks = 0
+            let refused = e.execute(.press(keys: ["up"]), mapping: nil, beforeKey: {
+                checks += 1
+                return checks == 1 // focus was valid at dispatch, lost before key-down
+            })
+            #expect(!refused.ok && checks >= 2)
+            #expect(poster.log.filter { $0.0.kind == .keyDown }.isEmpty)
+            let allowed = e.execute(.press(keys: ["up"]), mapping: nil, beforeKey: { true })
+            #expect(allowed.ok)
+            #expect(poster.log.filter { $0.0.kind == .keyDown }.count == 1)
+        }
+    }
+
     @Test func aTypedChunkWithShortcutFlagsIsNeverPosted() throws {
         for mode in [InputMode.drive, .background] {
             let (e, poster) = executor(mode)
