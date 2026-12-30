@@ -310,11 +310,11 @@ public struct AXNode: CustomStringConvertible {
     /// A date segment is only an incrementor inside a same-process AX date
     /// area. Ordinary incrementors (money, volume, zoom, settings) are not dates.
     public var dateArea: AXNode? {
-        guard role == "AXIncrementor", !isSecure else { return nil }
+        guard role == "AXIncrementor", !isSecure, !Executor.mayBeSecure(self) else { return nil }
         let owner = pid
         var a = parent
         for _ in 0..<4 {
-            guard let n = a, n.pid == owner, !n.isSecure else { return nil }
+            guard let n = a, n.pid == owner, !n.isSecure, !Executor.mayBeSecure(n) else { return nil }
             if n.role == "AXDateTimeArea" { return n }
             a = n.parent
         }

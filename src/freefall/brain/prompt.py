@@ -206,6 +206,7 @@ type #N "text"            (focus field #N and type into it)
 focus #N                  (focus element #N)
 - Prefer these over coordinates whenever the element you need is in the list: they are faster and do not miss.
 - type #N adds to what field #N already holds (a value after = in the list). To replace it, write three lines: focus #N, then press cmd+a (ctrl+a off macOS), then type "new value"; press return after it in a number field.
+- For an identified segmented date field (AXIncrementor in a named date area), type #N with digits for that visible year/month/day segment in Background or an explicitly shared Drive app. A raw 0 means unset, even if the parent shows a current-date placeholder. Do not use select-all, automatic Return, blind key repetition, or an automatic mode switch. Verify all three segments and the full calendar date after writes; if a date adjustment refuses or cannot be verified, stop and state the missing result.
 - Elements marked (in open menu), (in open popover), (in open sheet) or (in open dialog) are on top and listed first. When one matches, use it: a control with the same name behind it may be covered.
 - Use coordinates only for things the list does not have. If an element command fails with stale_target, the app changed: use the next turn's list.
 - In a mail compose window, when the list shows the body (textarea "message body"), type the message with type #N "text" on it. When it does not, focus #N on the Subject field, press tab, then type "text". Never a click on the body.

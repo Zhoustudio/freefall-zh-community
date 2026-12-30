@@ -123,7 +123,16 @@ public enum AXSearch {
             // or sheet inside a dialog).
             if !isRoot, transient.contains(where: { CFEqual($0.node.element, n.element) }) { continue }
             // Two batched reads per node (NodeRead), not one per attribute.
-            let read = NodeRead(n, listed: { roles.contains($0) }, walk: { !AXNode.textRoles.contains($0) })
+            var dateArea: AXNode?
+            let read = NodeRead(n, listed: { role in
+                // A genuine, non-secure date segment only. NodeRead still
+                // decides whether it is safe to read the node's value first.
+                if role == "AXIncrementor", n.pid == a.processIdentifier {
+                    dateArea = n.dateArea
+                    return dateArea != nil
+                }
+                return roles.contains(role)
+            }, walk: { !AXNode.textRoles.contains($0) })
             let role = read.role, subrole = read.subrole
             if read.isSecure {
                 // Listed by role and frame only (never a name or value), so
@@ -149,7 +158,7 @@ public enum AXSearch {
                             MailComposeBody.holdsComposeFields($0, id: { $0.identifier }, children: { $0.children })
                         } ?? false
                     })
-            if roles.contains(role) || mailBody, let f = read.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
+            if roles.contains(role) || mailBody || dateArea != nil, let f = read.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
                 let id = read.identifier
                 let placeholder = read.placeholder
                 let help = String(read.help.prefix(ElementContext.nameLimit))
@@ -166,7 +175,10 @@ public enum AXSearch {
                                                         textInput: AXNode.textRoles.contains(role) && !readOnly) {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
                     let shown = mailBody ? "AXTextArea" : readOnly ? "AXStaticText" : reportedRole(role: role, subrole: subrole)
-                    out.append((n, AXElementInfo(role: shown, title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
+                    let displayTitle = dateArea.map {
+                        Self.dateSegmentTitle(title: title, label: label, dateTitle: $0.title, dateLabel: $0.label)
+                    } ?? title
+                    out.append((n, AXElementInfo(role: shown, title: displayTitle.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
                                                  id: id.nilIfEmpty, value: value.nilIfEmpty,
                                                  x: r.x, y: r.y, w: r.w, h: r.h,
                                                  help: help.nilIfEmpty, ancestor: unnamed ? ancestor.nilIfEmpty : nil,
@@ -184,6 +196,12 @@ public enum AXSearch {
             }
         }
         return (a.localizedName, out)
+    }
+
+    static func dateSegmentTitle(title: String, label: String, dateTitle: String, dateLabel: String) -> String {
+        let date = dateTitle.isEmpty ? dateLabel : dateTitle
+        let segment = title.isEmpty ? label : title
+        return date.isEmpty ? title : "\(date) — \(segment)"
     }
 
     /// An AX frame (global points) in screenshot pixels, clipped to the
