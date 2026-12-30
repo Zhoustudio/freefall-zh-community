@@ -3354,6 +3354,10 @@ class Session:
                     mode=self.mode,
                     tasks=await self.call("tasks"),
                 )
+            case "session_status":
+                # Local Rex status (community 0.3.2 contract). No frame,
+                # model, task mutation, or permission changes.
+                return {"mode": self.mode, "busy": self.turn_busy()}
             case "tasks":
                 return [self.describe_mcp(t) for t in self.tasks.list()]
             case "task_status":

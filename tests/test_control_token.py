@@ -92,7 +92,7 @@ def file_token(path: Path) -> str:
     return server.read_control_token(path)
 
 
-@pytest.mark.parametrize("op", ["observe", "act", "run_task", "set_mode", "tasks"])
+@pytest.mark.parametrize("op", ["observe", "act", "run_task", "set_mode", "tasks", "session_status"])
 def test_a_request_without_the_token_is_refused_and_never_reaches_the_app(monkeypatch, op):
     async def run():
         with socket_dir() as tmp:
