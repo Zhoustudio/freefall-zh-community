@@ -2,7 +2,7 @@
 
 > Independent, unofficial Chinese community edition based on [Freefall by Walid Boulanouar and contributors](https://github.com/walidboulanouar/freefall). 非官方衍生项目，与 Freefall 原作者和 OpenAI 无隶属、授权或背书关系。
 
-本版本基于上游 v0.3.0，保留原设计与 MIT 许可，包含简体中文界面、普通话指令、书面任务回馈、任务历史和 Rex 本机入口、日期控件及复杂任务的有界改进。完整功能效果取决于模型、系统权限和目标应用，不保证达到 Skydive 或最新版上游的所有能力。
+本中文增强版源自上游 v0.3.0，安全候选已回补上游 v0.3.2 源码与测试，保留原设计与 MIT 许可，包含简体中文界面、普通话指令、书面任务回馈、任务历史和 Rex 本机入口、日期控件及复杂任务的有界改进。完整功能效果取决于模型、系统权限和目标应用，不保证达到 Skydive 或最新版上游的所有能力。
 
 ## 与上游 Freefall v0.3.0 的差异
 
@@ -23,6 +23,8 @@
 未扩展系统级权限、未要求使用维护者账号、未宣称超过上游最新版本。部分真实网页和不同设备场景仍需使用者确认。
 
 ## 下载与安装（选择你的系统）
+
+**可信下载来源：** 本社区维护版只从 [Zhoustudio 社区 Releases](https://github.com/Zhoustudio/freefall-zh-community/releases) 下载对应版本并核对 SHA256SUMS；如需原作者正式版，请访问 [原作者 Freefall Releases](https://github.com/walidboulanouar/freefall/releases) 或 https://freefall.run 。两者不是同一发行，不混用校验文件。遇到仿冒社区项目可在 [社区 Issues](https://github.com/Zhoustudio/freefall-zh-community/issues) 提醒维护者；原作者项目问题向上游反馈。
 
 | 目标平台 | 安装包 | 发行与验收范围 |
 |---|---|---|

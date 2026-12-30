@@ -20,6 +20,20 @@ REPO_URL = r"(?:\{\{REPO_URL\}\}|https://github\.com/[\w.-]+/[\w.-]+)"
 @pytest.mark.parametrize("page", [README, SITE], ids=["readme", "site"])
 def test_the_install_section_names_the_official_downloads(page):
     text = page.read_text(encoding="utf-8")
+    # The community README is intentionally unofficial and uses fixed,
+    # independently verified community release links, not the vendor installer.
+    # Keep the original website assertions below for upstream documentation.
+    if page == README and "Zhoustudio 社区维护版" in text:
+        install = text.split("## 下载与安装", 1)[1]
+        note = install.split("| 目标平台", 1)[0]
+        assert "非官方" in text and "SHA256SUMS" in note
+        assert "https://github.com/Zhoustudio/freefall-zh-community/releases" in note
+        assert "https://github.com/walidboulanouar/freefall/releases" in note
+        assert "https://freefall.run" in note
+        assert "https://github.com/Zhoustudio/freefall-zh-community/issues" in note
+        assert "不混用校验文件" in note
+        assert "/releases/download/" in install
+        return
     install = text[text.index("Install") :]
     note = install[: install.index("SHA256SUMS") + 400]
     assert "Security" in note and "only official downloads" in note
