@@ -27,7 +27,7 @@ public enum OpenTarget: Equatable, Sendable {
         guard text.count <= 200, !text.contains("\\"),
               let decoded = text.removingPercentEncoding,
               decoded.rangeOfCharacter(from: .controlCharacters) == nil,
-              let url = URL(string: text, encodingInvalidCharacters: false),
+              let url = URL(string: webAddress(text, scheme: String(scheme)), encodingInvalidCharacters: false),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil else { throw LinkError.invalid }
         if scheme == "mailto" {
@@ -40,6 +40,22 @@ public enum OpenTarget: Equatable, Sendable {
                   parts.port.map({ (1...65535).contains($0) }) ?? true else { throw LinkError.invalid }
         }
         return url
+    }
+
+    /// Encode only non-ASCII UTF-8 bytes in an HTTP(S) path/query/fragment.
+    /// Do not repair malformed ASCII, authority, credentials, scheme or escapes.
+    /// Foundation's strict URL parser and all existing checks still run.
+    private static func webAddress(_ text: String, scheme: String) -> String {
+        guard scheme == "https" || scheme == "http",
+              let separator = text.range(of: "://"),
+              let suffix = text[separator.upperBound...].firstIndex(where: { "/?#".contains($0) }),
+              text[..<suffix].utf8.allSatisfy({ $0 < 128 }) else { return text }
+        let prefix = text[..<suffix]
+        let tail = text[suffix...].unicodeScalars.map { scalar -> String in
+            if scalar.isASCII { return String(scalar) }
+            return String(scalar).utf8.map { String(format: "%%%02X", Int($0)) }.joined()
+        }.joined()
+        return String(prefix) + tail
     }
 
     /// Spoken folder names -> path under the home folder ("" = home itself),
