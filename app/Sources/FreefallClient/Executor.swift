@@ -600,7 +600,8 @@ public final class Executor {
     /// Without it, typing into a password field is refused (`secure_field`).
     /// `activate` (`WireCommand.activate`): a Background `open` brings the
     /// app or folder forward; ignored for every other line and mode.
-    public func execute(_ cmd: Command, mapping: Mapping?, confirmed: Bool = false, activate: Bool = false) -> ExecOutcome {
+    public func execute(_ cmd: Command, mapping: Mapping?, confirmed: Bool = false, activate: Bool = false,
+                        beforeKey: (() -> Bool)? = nil) -> ExecOutcome {
         injected.begin()
         defer { injected.end() }
         commandDepth += 1
@@ -633,6 +634,9 @@ public final class Executor {
         }
         if !confirmed, mode == .background || mode == .drive, Self.goesToFocusedField(cmd), typesIntoSecureField() {
             return Self.secureFieldRefusal
+        }
+        if let beforeKey, !beforeKey() {
+            return ExecOutcome(ok: false, error: "stale_target", via: "none")
         }
         if case .open(let name) = cmd { return open(name, activate: activate) }
         // The picture travels with the wire command; the session calls copyPicture.
@@ -726,7 +730,7 @@ public final class Executor {
                         releaseAll()
                         return ExecOutcome(ok: false, error: Self.keysOffTarget, via: "none", planned: planned, cursor: cursor)
                     }
-                    keyGuard = { [unowned self] in self.frontmostPID() == target.pid && self.targetAlive(target) }
+                    keyGuard = { [unowned self] in self.frontmostPID() == target.pid && self.targetAlive(target) && (beforeKey?() ?? true) }
                     keyPID = target.pid
                 }
                 // A release goes where its key went down.
@@ -835,7 +839,7 @@ public final class Executor {
             if pillMoved { observed["pill_moved"] = "true" }  // logged with the result
             return ExecOutcome(ok: true, via: via, postedAt: t, observed: observed, planned: planned, cursor: cursor)
         case .background:
-            return background(cmd, planned: planned, planHeld: planHeld, cursor: cursor, selection: selection, mapping: mapping)
+            return background(cmd, planned: planned, planHeld: planHeld, cursor: cursor, selection: selection, mapping: mapping, beforeKey: beforeKey)
         }
     }
 
@@ -882,7 +886,7 @@ public final class Executor {
     }
 
     func background(_ cmd: Command, planned: [OSEvent], planHeld: HeldState, cursor: CGPoint?, selection: SelectedAll?,
-                    mapping: Mapping? = nil) -> ExecOutcome {
+                    mapping: Mapping? = nil, beforeKey: (() -> Bool)? = nil) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none", planned: planned, cursor: cursor) }
 
         switch cmd {
@@ -983,7 +987,7 @@ public final class Executor {
         let copy = copyProbe(cmd, keysPID: pid)
         let t = clock.now()
         do {
-            try postAll(planned, to: .process(pid))
+            try postAll(planned, to: .process(pid), beforeKey: beforeKey)
         } catch let refused as RefusedKeys {
             return fail(refused.message)
         } catch {
@@ -2854,7 +2858,8 @@ public final class Executor {
     static let todoNotSelectedDetail = "the reminder was not selected, and its done state was left as it was"
 
     public func executeElement(_ cmd: Command, node: AXNode, expected: ElementSnapshot, mapping: Mapping?,
-                               axOnly: Bool = false, confirmed: Bool = false, toggle: Bool = false) -> ExecOutcome {
+                               axOnly: Bool = false, confirmed: Bool = false, toggle: Bool = false,
+                               shouldContinue: @escaping () -> Bool = { true }) -> ExecOutcome {
         injected.begin()
         defer { injected.end() }
         commandDepth += 1
@@ -3035,6 +3040,136 @@ public final class Executor {
             if Self.readOnlyTextArea(role: node.role, valueSettable: node.isSettable(kAXValueAttribute),
                                      editableAncestor: node.attr("AXEditableAncestor") != nil) {
                 return fail(Self.readOnlyField, Self.readOnlyFieldDetail)
+            }
+            // Safari's date segments can advertise AXValue as settable while
+            // ignoring it and AXFocused. A verified click selects one native
+            // segment; Up/Down can then advance it without typing elsewhere.
+            // Keep this fallback behind the ordinary safety gate.
+            if (mode == .background || (mode == .drive && restrictClicksToTarget)),
+               node.role == "AXIncrementor", let area = node.dateArea, !node.isSecure {
+                guard let value = DateSegmentInput.value(text),
+                      let process = keyTarget(), process.pid == pid, targetAlive(process),
+                      shouldContinue(), held.isEmpty,
+                      let group = node.parent, group.pid == pid,
+                      let old = node.value.flatMap(Int.init) else {
+                    return fail("ax_date_unverified", "date segment refused; no keys sent")
+                }
+                let minValue = (node.attr(kAXMinValueAttribute) as? NSNumber)?.doubleValue
+                let maxValue = (node.attr(kAXMaxValueAttribute) as? NSNumber)?.doubleValue
+                guard DateSegmentInput.inRange(value, minimum: minValue, maximum: maxValue) else {
+                    return fail("ax_date_unverified", "date segment out of range; no keys sent")
+                }
+                // The actual date group has exactly three segments; ordinary
+                // steppers or ambiguous extra controls cannot enter fallback.
+                let segments = group.children.filter { $0.role == "AXIncrementor" }
+                let peers = segments.filter { !CFEqual($0.element, node.element) }
+                let baseline = peers.compactMap { $0.value.flatMap(Int.init) }
+                guard segments.count == 3, peers.count == 2, baseline.count == 2 else {
+                    return fail("ax_date_unverified", "ambiguous date group; no keys sent")
+                }
+                guard let part = DateSegmentInput.Part(label: node.title) else {
+                    return fail("ax_date_unverified", "unknown date segment; no keys sent")
+                }
+                var peerValues: [DateSegmentInput.Part: Int] = [:]
+                for (peer, raw) in zip(peers, baseline) {
+                    guard let peerPart = DateSegmentInput.Part(label: peer.title),
+                          peerPart != part, peerValues[peerPart] == nil else {
+                        return fail("ax_date_unverified", "ambiguous date segment labels; no keys sent")
+                    }
+                    peerValues[peerPart] = raw
+                }
+                guard DateSegmentInput.calendarPathAllowed(current: old, target: value, part: part, peers: peerValues) else {
+                    return fail("ax_date_unverified", "calendar range or intervening date invalid; no keys sent")
+                }
+                func sameDate(_ n: AXNode) -> Bool {
+                    guard n.pid == pid, !Self.mayBeSecure(n), n.enabled, let parent = n.parent,
+                          CFEqual(parent.element, group.element), let d = n.dateArea,
+                          CFEqual(d.element, area.element) else { return false }
+                    return true
+                }
+                func bound() -> Bool {
+                    shouldContinue() && held.isEmpty && targetAlive(process) && keyTarget() == process &&
+                    sameDate(node) && elementApp() == pid && (mode != .drive || (frontmostPID() == pid && center.map { topPID($0) == pid } == true)) && ElementCheck.changed(expected, ElementReader.snapshot(node)) == nil &&
+                    zip(peers, baseline).allSatisfy { sameDate($0.0) && $0.0.value.flatMap(Int.init) == $0.1 }
+                }
+                func exactFocus() -> Bool {
+                    guard bound(), (mode != .drive || frontmostPID() == pid),
+                          !menuTakesKeys(pid),
+                          let focused = app.focused, focused.pid == pid else { return false }
+                    return CFEqual(focused.element, node.element)
+                }
+                guard bound(), mode != .drive || (frontmostPID() == pid && center.map { topPID($0) == pid } == true) else {
+                    return fail("ax_date_unverified", "date binding changed or window covered; no keys sent")
+                }
+                if old == value {
+                    return ExecOutcome(ok: true, via: "ax-date-already", postedAt: t, observed: node.summary, cursor: center)
+                }
+                if node.isSettable(kAXValueAttribute) {
+                    _ = node.set(kAXValueAttribute, NSNumber(value: value))
+                    for _ in 0..<4 {
+                        guard bound(), let actual = node.value.flatMap(Int.init) else {
+                            return fail("ax_date_unverified", "date or adjacent segment changed; no retry")
+                        }
+                        if actual == value {
+                            return ExecOutcome(ok: true, via: "ax-date-value", postedAt: t, observed: node.summary, cursor: center)
+                        }
+                        if actual != old { return fail("ax_date_unverified", "unexpected date value; no retry") }
+                        usleep(40_000)
+                    }
+                }
+                // Fast AX-only calls never click or send keys; request the
+                // normal safety review using the existing refusal.
+                if axOnly { return Self.axFocusFailed }
+                guard bound(), node.value.flatMap(Int.init) == old else {
+                    return fail("ax_date_unverified", "date binding changed; no keys sent")
+                }
+                // A single physical/pid-targeted click only after live hit-test
+                // proves that the same date segment owns the captured point.
+                if !exactFocus() {
+                    _ = node.set(kAXFocusedAttribute, kCFBooleanTrue)
+                    for _ in 0..<3 {
+                        if exactFocus() { break }
+                        guard bound() else { return fail("ax_date_focus_unverified") }
+                        usleep(30_000)
+                    }
+                }
+                if !exactFocus() {
+                    guard bound(), let p = center, let m = mapping,
+                          m.toShot(Double(p.x), Double(p.y)) != nil,
+                          let hit = app.elementOrDeepest(at: p), hit.pid == pid,
+                          CFEqual(hit.element, node.element),
+                          node.value.flatMap(Int.init) == old else {
+                        return fail("ax_date_focus_unverified", "date hit test not exact; no keys sent")
+                    }
+                    let previous = preferAX
+                    preferAX = false  // not an unrelated ancestor's AXPress
+                    let clicked = atCenter(.click(x: 0, y: 0, button: .left, count: 1))
+                    preferAX = previous
+                    guard clicked.ok else { return clicked }  // existing window gate
+                    for _ in 0..<4 {
+                        if exactFocus() { break }
+                        guard bound() else { return fail("ax_date_focus_unverified") }
+                        usleep(40_000)
+                    }
+                }
+                guard exactFocus(), node.value.flatMap(Int.init) == old else {
+                    return fail("ax_date_focus_unverified", "date focus not verified; no keys sent")
+                }
+                lastFocused = node
+                let adjustment = DateSegmentAdjustment.run(current: old, target: value,
+                    minimum: minValue, maximum: maxValue, allowed: exactFocus,
+                    read: { node.value.flatMap(Int.init) },
+                    press: { direction in
+                        guard exactFocus() else { return false }
+                        return self.execute(.press(keys: [direction.rawValue]), mapping: mapping,
+                                            beforeKey: exactFocus).ok
+                    }, wait: { usleep(40_000) }, validStep: {
+                        DateSegmentInput.calendarAllowed($0, part: part, peers: peerValues)
+                    })
+                guard adjustment == .reached else {
+                    return fail("ax_date_unverified", "date adjustment stopped: \(adjustment.rawValue); no retry")
+                }
+                return ExecOutcome(ok: true, via: "ax-date-focused-steps", postedAt: t, observed: node.summary, cursor: center)
             }
             if let selection {
                 var out = replaceSelection(selection, text: text, pid: pid, requested: node, planned: [])

@@ -40,7 +40,7 @@ public enum ElementReader {
         let entries: [ElementEntry<AXNode>] = found.compactMap { node, info in
             guard let snap = snapshot(node) else { return nil }
             if let keep, !keep(snap, info) { return nil }
-            return ElementEntry(info: info, actionable: actionable.contains(info.role), snapshot: snap, ref: node)
+            return ElementEntry(info: info, actionable: actionable.contains(info.role) || (info.role == "AXIncrementor" && node.dateArea != nil), snapshot: snap, ref: node)
         }
         let (numbered, cut) = ElementOrdering.numbered(entries, limit: limit)
         return (numbered, cut || found.count >= limit * 3)

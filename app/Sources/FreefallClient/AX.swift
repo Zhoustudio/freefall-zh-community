@@ -307,6 +307,20 @@ public struct AXNode: CustomStringConvertible {
         return picked.count == 1 ? .alone : .withOthers
     }
 
+    /// A date segment is only an incrementor inside a same-process AX date
+    /// area. Ordinary incrementors (money, volume, zoom, settings) are not dates.
+    public var dateArea: AXNode? {
+        guard role == "AXIncrementor", !isSecure else { return nil }
+        let owner = pid
+        var a = parent
+        for _ in 0..<4 {
+            guard let n = a, n.pid == owner, !n.isSecure else { return nil }
+            if n.role == "AXDateTimeArea" { return n }
+            a = n.parent
+        }
+        return nil
+    }
+
     public var isText: Bool { Self.textRoles.contains(role) }
     public var isPressable: Bool { Self.pressRoles.contains(role) || actions.contains(kAXPressAction) && role != "AXWindow" }
 

@@ -2578,7 +2578,7 @@ public final class ClientSession {
             guard let self, self.generation == ticket else { return }
             let out = backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
                                              axOnly: cmd.ax_only == true, confirmed: cmd.confirmed == true,
-                                             toggle: cmd.toggle == true)
+                                             toggle: cmd.toggle == true, shouldContinue: { [weak self] in self?.generation == ticket })
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 if out.ok, case .draw(let d) = command, let area = out.area {
