@@ -64,8 +64,13 @@ step "Freefall.app (release build)"
 # Never a local identity in a DMG for other Macs: ad hoc, or FREEFALL_SIGN_ID.
 FREEFALL_CONFIG=release FREEFALL_SIGNING=adhoc FREEFALL_LOCAL_SIGN=0 "$ROOT/app/scripts/bundle.sh"
 mkdir -p "$WORK" "$DIST"
-STAGE="$WORK/stage"
-rm -rf "$STAGE"
+# A synced checkout may reattach FinderInfo during nested signing. Keep
+# generated application and disk-image staging on the local system volume;
+# persistent download cache and build logs remain in WORK.
+LOCAL_STAGE="$(mktemp -d /private/tmp/freefall-dmg.XXXXXX)"
+trap 'rm -rf "$LOCAL_STAGE"' EXIT
+trap 'exit 1' HUP INT TERM
+STAGE="$LOCAL_STAGE/stage"
 mkdir -p "$STAGE"
 ditto "$ROOT/app/build/Freefall.app" "$STAGE/Freefall.app"
 APP="$STAGE/Freefall.app"
@@ -112,7 +117,7 @@ fi
 
 # ---------------------------------------------------------------- dmg
 step "Freefall.dmg"
-ROOTDIR="$WORK/dmgroot"
+ROOTDIR="$LOCAL_STAGE/dmgroot"
 rm -rf "$ROOTDIR" "$DMG"
 mkdir -p "$ROOTDIR"
 ditto "$APP" "$ROOTDIR/Freefall.app"
