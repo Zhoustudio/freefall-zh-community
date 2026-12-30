@@ -6,7 +6,7 @@ from freefall.brain.progress_budget import ProgressBudget
 from freefall.clock import ActionTiming
 
 def event(text, **extra):
-    return ActionTiming(1,1,text,dispatched_t=1,extra=extra)
+    return ActionTiming(1,1,text,dispatched_t=1,extra={"answer_ack": True, **extra})
 
 class BudgetTests(unittest.TestCase):
     def test_clicks_and_chatter_do_not_extend(self):
@@ -32,7 +32,7 @@ class BudgetTests(unittest.TestCase):
     def test_rejected_undispatched_stopped(self):
         b=ProgressBudget(120,10)
         text='answer "fixture evidence that was not actually delivered"'
-        self.assertFalse(b.observe([event(text,error="closed"),event(text,verdict="deny"),ActionTiming(1,1,text)],115,9))
+        self.assertFalse(b.observe([event(text,error="closed"),event(text,verdict="deny"),event(text,answer_ack=False),ActionTiming(1,1,text)],115,9))
         self.assertFalse(b.observe([event(text)],119,9,stopped=True))
         self.assertEqual((b.seconds,b.turns),(120,10))
 if __name__ == "__main__":unittest.main(verbosity=2)

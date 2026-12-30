@@ -1555,6 +1555,14 @@ class Session:
                 read_back_stop_on_change=planned and read_back[1],
             ),
         )
+        if self.owner and planned and self.mode in ("background", "drive") and not quick_read:
+            b.community_quality = True
+            b.hints.append(
+                "For information retrieval provide concrete observed facts with sources in written answers. "
+                "Preserve useful interim findings; use say only for essential questions, not progress promises. "
+                'If requirements remain unmet and no safe useful route remains, use done "PARTIAL: missing work and reason". '
+                "Never infer action success or missing prices or times, and do not apply this checklist to unrelated simple tasks."
+            )
         if quick_read:
             b.quick_read = True
             b.hints.append(
@@ -2105,6 +2113,51 @@ class Session:
         with suppress(Exception):  # a closed connection: the app reverts on its own
             await self.emit("drive.task", task_id=task_id, request_id=rid, active=False)
 
+    def owner_budget(self, b, routine, logged):
+        # Only the ordinary native owner's acting run with the old untouched
+        # default limits. Instant/native handoffs, routines, custom limits,
+        # guide, dry-run and remote brains keep the exact upstream budget.
+        if not (self.owner and not self.local and not logged and routine is None
+                and self.mode in ("background", "drive") and not getattr(b, "quick_read", False)
+                and hasattr(b, "progress_callback") and self.cfg.max_seconds == 120.0
+                and self.cfg.max_turns == 0):
+            return None
+        from ..brain.progress_budget import ProgressBudget
+        b.cfg.max_seconds = 600.0
+        b.cfg.max_turns = max(b.cfg.max_turns, 40)
+        return ProgressBudget(600.0, b.cfg.max_turns, hard_seconds=1800, hard_turns=120,
+                              step_seconds=180, step_turns=12)
+
+    def install_budget_progress(self, b, t, budget, deadline):
+        def progress(brain, turn):
+            # Drive approval suspends the native Deadline and adds its wait
+            # to brain.cfg.max_seconds. Use remaining *active* time and add
+            # only our increment to both clocks, never replace either clock.
+            loop = asyncio.get_running_loop()
+            when = deadline.when()
+            if (when is None or deadline.expired() or when <= loop.time()
+                    or self.stopping or self.closing or self.guard_tripped()
+                    or self.current != t.id or self.planning is not brain
+                    or brain.killswitch.stopped or brain.interrupted.is_set()):
+                return
+            left = max(0.0, when - loop.time())
+            elapsed = max(0.0, budget.seconds - left)
+            old_seconds = budget.seconds
+            if budget.observe(brain.timings, elapsed, turn):
+                delta = budget.seconds - old_seconds
+                brain.cfg.max_seconds += delta
+                brain.cfg.max_turns = budget.turns
+                deadline.reschedule(when + delta)
+                self.tasks.note(f"New written progress: bounded budget {budget.seconds:.0f}s / {budget.turns} turns.", t.id)
+            elif left <= 60 or budget.turns - turn <= 3:
+                if not getattr(brain, "finalization_warned", False):
+                    brain.finalization_warned = True
+                    brain.feedback.append(
+                        "Approaching the task limit. Preserve concrete findings in an answer, then finish or explicitly "
+                        "report PARTIAL with remaining gaps. Do not rush or bypass safety."
+                    )
+        b.progress_callback = progress
+
     async def plan(self, b, t, routine=None, logged=False):
         """`logged`: task_start is already in the run log (an instant open
         that goes on as a planner task, run_instant)."""
@@ -2116,8 +2169,11 @@ class Session:
                 self._log_task_start(t.id)
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds) as deadline:
+            budget = self.owner_budget(b, routine, logged)
+            async with asyncio.timeout(budget.seconds if budget else self.cfg.max_seconds) as deadline:
                 self.task_deadline = deadline  # a Drive ask's wait is added to it
+                if budget is not None:
+                    self.install_budget_progress(b, t, budget, deadline)
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:

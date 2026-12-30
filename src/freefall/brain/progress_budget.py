@@ -6,6 +6,7 @@ retries a command, ignores a refusal, grants permission, or extends a custom cap
 from dataclasses import dataclass, field
 import hashlib
 from ..redact import redact
+from ..typed_text import scrub as scrub_typed
 
 
 @dataclass
@@ -26,12 +27,13 @@ class ProgressBudget:
         # independently proven fact. Clicks/turns, status chatter and duplicate
         # answers do not count. Reserve only one extension per new output.
         for t in timings:
-            if t.dispatched_t is None or t.extra.get("error") or t.extra.get("verdict") == "deny" or t.extra.get("skipped"):
+            if (t.dispatched_t is None or t.extra.get("answer_ack") is not True
+                    or t.extra.get("error") or t.extra.get("verdict") == "deny" or t.extra.get("skipped")):
                 continue
             verb, _, text = t.command.partition(" ")
             if verb not in ("answer", "el_answer") or len(text.strip()) < 30:
                 continue
-            digest = hashlib.sha256(" ".join(redact(text).split()).encode()).hexdigest()
+            digest = hashlib.sha256(" ".join(scrub_typed(redact(text)).split()).encode()).hexdigest()
             if digest not in self.seen:
                 self.seen.add(digest)
                 self.pending = True

@@ -2750,6 +2750,7 @@ class Brain:
         # Hints that go to the model but stay out of run logs (the user's memory).
         self.private_hints: list[str] = []
         self.timings: list[ActionTiming] = []
+        self.progress_callback = None  # installed only by the owner-session budget
         self.extra_images: list[Frame] = []
         self._inspect_source: Frame | None = None
         self._retry_zoom: tuple[Frame, list[Frame]] | None = None
@@ -7641,6 +7642,12 @@ class Brain:
                     return
         timing.dispatched_t = res.posted_t if res.posted_t is not None else self.clock.now()
         res.error = without_text_field_advice(res.error)
+        # WireSink returns posted_t only on a positive client acknowledgement.
+        # A refused, missing or unconfirmed reply cannot earn task budget.
+        if (cmd.verb in ("answer", "el_answer") and self.cfg.app_client
+                and not self.cfg.dry_run and not self.cfg.guide
+                and res.posted_t is not None and res.error is None and not res.unconfirmed):
+            timing.extra["answer_ack"] = True
         self._expect_focus.pop(id(cmd), None)  # ran (or refused): an id may be reused by a later line
         # Read before the line counts as moving focus: the client's focus
         # report is from before it, which is what the note needs.
@@ -11580,6 +11587,17 @@ class Brain:
             if self.killswitch.stopped:  # also when a line stopped it after the stream ended
                 result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
                 break
+            if (getattr(self, "community_quality", False) and self._done_summary is not None
+                    and self._done_summary.startswith("PARTIAL:")):
+                # An owner task explicitly reports missing work. Keep its
+                # findings; never promote this to a successful completion.
+                result.status = "unverified"
+                result.summary = self._done_summary.removeprefix("PARTIAL:").strip() or "Partial result"
+                result.error = ADMITS_FAILURE_ERROR
+                break
+            if (self.progress_callback is not None and not self.killswitch.stopped
+                    and not self.interrupted.is_set()):
+                self.progress_callback(self, turn)
             if self.cfg.guide and self._showed and (self._done_summary is not None or not self._inspected):
                 # Answered (or nothing more to look at): the user acts next.
                 # Nothing changed on screen, so there is nothing to verify.
