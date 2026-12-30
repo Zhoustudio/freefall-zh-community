@@ -11644,7 +11644,8 @@ class Brain:
                 if (
                     not self._say_retried
                     and turn < self.cfg.max_turns
-                    and say_turn.narration(said, self.task, bool(QUESTION_TASK.search(self.task or "")))
+                    and say_turn.narration(said, self.task, bool(QUESTION_TASK.search(self.task or "")),
+                                           zh_strict=getattr(self, "community_quality", False))
                     # A failed page is a blocker told to the user, not
                     # progress: the reload turn above gives it its one more
                     # turn, and never on a page about money.
@@ -11659,6 +11660,15 @@ class Brain:
                     self._log("say_only_retry", turn=turn, said=said[-1])
                     self.feedback.append(say_turn.SAY_ONLY_FEEDBACK.format(said=said[-1]))
                     continue
+                if (getattr(self, "community_quality", False) and say_turn.zh_progress_only(said)
+                        and not PAGE_FAILED.search(" ".join(said))):
+                    # The upstream bounded narration retry has already run
+                    # (or no turns remain). No question is pending, so do not
+                    # mislabel this incomplete run as waiting for user input.
+                    result.status = "unverified"
+                    result.summary = "任务尚未完成：仅反馈进度，未取得最终结果。"
+                    result.error = ADMITS_FAILURE_ERROR
+                    break
                 # The model needs the user (the prompt says: use say). Another
                 # turn would only ask again on the same screen; the user
                 # answers with a new request.

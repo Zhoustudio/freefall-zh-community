@@ -44,6 +44,20 @@ from .elements import SECURE_ROLES
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
 from .open_links import instant_link, link_error
 
+# Exact Mandarin shortcuts only. Reuse the existing English grammar and
+# ordinary safety/mode gates. Multi-step, quoted or ambiguous requests are
+# never reduced to a partial action, and no arbitrary text is rewritten.
+_ZH_INSTANT = {
+    "向下滚动": "scroll down", "往下滚动": "scroll down",
+    "向上滚动": "scroll up", "往上滚动": "scroll up",
+    "向下翻一页": "page down", "向上翻一页": "page up",
+    "向下滚动一页": "page down", "向上滚动一页": "page up",
+    "放大页面": "zoom in", "缩小页面": "zoom out",
+    "切换到下一个标签页": "next tab", "切换到上一个标签页": "previous tab",
+    "在本页查找": "find", "返回上一页": "go back",
+    "前进到下一页": "go forward", "刷新网页": "reload", "新建标签页": "new tab",
+}
+
 REPEAT_WINDOW_S = 15.0
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
 DEFAULT_NOTCHES = 3
@@ -303,6 +317,10 @@ def match(
     s = request.replace("’", "'").rstrip(" .!").strip()
     if not s:
         return None
+    # Exact Mandarin utterances reuse the full upstream parser, safety gates,
+    # browser-only restriction and queue classification. No compound rewrite.
+    alias = s[:-1] if s.endswith(("。", "！")) else s
+    s = _ZH_INSTANT.get(alias, s)
     low = s.lower()
     # Split the verb on any whitespace run, not just a literal space: pasted
     # or dictated text may carry a tab or nonbreaking space after the verb

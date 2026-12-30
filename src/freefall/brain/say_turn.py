@@ -82,7 +82,34 @@ def asks_to_confirm(text: str, task: str) -> bool:
     return bool(CONFIRM_ASK.search(text)) and risky_task(task)
 
 
-def narration(said: list[str], task: str, question_task: bool) -> bool:
+# Chinese language: the upstream English/French/etc. ask patterns cannot
+# distinguish an unpunctuated request for input from a progress statement.
+# Only explicit read/research promises qualify; uncertainty defaults to the
+# existing user-handoff path, not an autonomous additional turn.
+ZH_TEXT = re.compile(r"[\u3400-\u9fff]")
+JP_KANA = re.compile(r"[\u3040-\u30ff]")
+ZH_NEEDS_USER = re.compile(
+    r"请(?:你|您|确认|提供|选择|补充|输入|告诉|授权|允许|点击|打开|问)|"
+    r"(?:你|您)(?:是否|希望|想|要|能|可以)|需要(?:你|您|授权|确认|验证码|密码)|"
+    r"是否|要不要|能否|可否|哪(?:个|天|种|项|一)|怎么办|吗[。！!]*$|"
+    r"无法|不能|拒绝|失败|受阻|未获|不允许|缺少|验证码|密码|授权|付款|下单|购买|删除|发送|提交|登录"
+)
+ZH_PROGRESS = re.compile(
+    r"^(?:好的[，,。 ]*)?(?:我(?:会|将|再|继续|来|正在)(?:继续|再)?|"
+    r"(?:接下来|随后)(?:我)?(?:会|将|再)?|正在)"
+    r"(?:查(?:找|询|阅)?|核对|搜索|查看|读取|整理|比较|比对|确认|看看)[^？?。！!]*[。！!]?$"
+)
+
+
+def zh_progress_only(said: list[str]) -> bool:
+    return bool(said) and all(
+        ZH_TEXT.search(line) and ZH_PROGRESS.fullmatch(line.strip())
+        and not is_question(line) and not ZH_NEEDS_USER.search(line)
+        for line in said
+    )
+
+
+def narration(said: list[str], task: str, question_task: bool, *, zh_strict: bool = False) -> bool:
     """This turn's say lines only report progress or a plan: none asks a
     question, asks to confirm, asks the user for something (in any task:
     "Should I use Google or Bing" and "Please tell me the code" ask without
@@ -91,6 +118,8 @@ def narration(said: list[str], task: str, question_task: bool) -> bool:
     if question_task or not said:
         return False
     asks = (CONFIRM_ASK, USER_ASK, REFUSAL, POLITE_ASK)
+    if zh_strict and any(ZH_TEXT.search(line) and not JP_KANA.search(line) for line in said):
+        return zh_progress_only(said) and not any(any(r.search(line) for r in asks) for line in said)
     return not any(is_question(s) or any(r.search(s) for r in asks) for s in said)
 
 

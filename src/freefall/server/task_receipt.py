@@ -8,7 +8,7 @@ _REPORT_STATUS = {
     "timeout": "超时停止", "stuck": "重复操作，已停止",
     "max_turns": "达到执行轮次上限", "unverified": "未通过完成核验",
     "error": "执行失败", "failed": "执行失败", "stopped": "停止执行",
-    "no_change": "未观察到操作效果", "unchecked": "未取得核验结果", "not_in_front": "未在前台确认目标",
+    "no_change": "未观察到操作效果", "no_effect": "未观察到操作效果", "unchecked": "未取得核验结果", "not_in_front": "未在前台确认目标",
     "unknown": "未记录可靠完成证明",
     "dismissed": "手动关闭", "manual": "手动标记完成（未经核验）",
 }
@@ -74,7 +74,18 @@ def task_report(status, mode, brain=None, result=None, reason=""):
                 "not_confirmed": "操作需要确认，未获得确认",
                 "hard_deny": "安全门禁拒绝",
             }
-            label = gate_labels.get(extra.get("gate_category"), "安全门禁拒绝") if extra.get("verdict") == "deny" else cause_labels.get(code)
+            # 0.4 exposes deny_reason. Convert only fixed categories, never
+            # copy the raw target, argument, credential or page text to receipt.
+            category = extra.get("gate_category")
+            if category is None and extra.get("verdict") == "deny":
+                why = str(extra.get("deny_reason") or "")
+                if "focused element is unknown" in why:
+                    category = "unknown_focus"
+                elif "not confirmed" in why:
+                    category = "risk_confirm" if why.startswith("risk ") else "target_confirm" if why.startswith("target is ") else "not_confirmed"
+                else:
+                    category = "hard_deny"
+            label = gate_labels.get(category, "安全门禁拒绝") if extra.get("verdict") == "deny" else cause_labels.get(code)
             if label:
                 causes[label] += 1
         elif timing.dispatched_t is not None:
