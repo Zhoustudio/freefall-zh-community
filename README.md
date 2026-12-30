@@ -22,8 +22,18 @@
 
 未扩展系统级权限、未要求使用维护者账号、未宣称超过上游最新版本。部分真实网页和不同设备场景仍需使用者确认。
 
-## 安装
-[下载社区版 Releases](https://github.com/Zhoustudio/freefall-zh-community/releases)，阅读 [INSTALL.md](INSTALL.md) 并核对校验值。目前面向 Apple Silicon、macOS 14+。源代码部署从固定上游 DMG 校验后编译，所有登录、权限及模型配置均由每个使用者在自己的设备上完成。Windows 与 Intel Mac 不属于本次已验收的发行范围；Windows x64 独立候选见 [Windows 安装与验收](windows-preview/README.md)。
+## 下载与安装（选择你的系统）
+
+| 目标平台 | 安装包 | 发行与验收范围 |
+|---|---|---|
+| Apple Silicon Mac（macOS 14+） | [下载 DMG](https://github.com/Zhoustudio/freefall-zh-community/releases/download/v0.3.0-zh-community.1/Freefall-ZH-macOS-arm64.dmg) · [说明及校验](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.0-zh-community.1) | 0.3.0 中文社区预览；Mac 本机测试，ad-hoc 签名，未 Apple 公证 |
+| Windows x64（10/11，实际设备待核验） | [下载 MSI](https://github.com/Zhoustudio/freefall-zh-community/releases/download/v0.3.1-zh-community.windows-preview.1/Freefall-ZH-Windows-x64-preview.msi) · [说明及校验](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.1-zh-community.windows-preview.1) | 0.3.1 中文终端社区预览；[原生 Windows-2025 CI](https://github.com/Zhoustudio/freefall-zh-community/actions/runs/52562519047) 编译、安装、模拟书面回馈、卸载成功；未 Authenticode 签名，物理电脑实际操控尚未验收 |
+
+直接下载安装包不需要自行编译。请同时下载**对应发行**的 SHA256SUMS，按 [INSTALL.md](INSTALL.md) 核验及安装，使用自己的模型、凭据和正常系统授权。不关闭安全机制。
+
+上述功能差异表主要描述 Mac 中文增强版，Windows 使用独立 Rust 原生终端和中文菜单，并非 Mac 图形界面的完整移植；Codex 订阅、Drive、全双工语音、Mac 专属操作功能暂不支持。具体安全边界与固定源码见 [Windows x64 发行标签](https://github.com/Zhoustudio/freefall-zh-community/tree/v0.3.1-zh-community.windows-preview.1)。Windows ARM64、Intel Mac 与 Linux 不提供已验收社区安装包。
+
+[查看全部社区发行](https://github.com/Zhoustudio/freefall-zh-community/releases)。
 
 ## 版本与更新
 本社区版保留上游 MIT 许可；源码基线、改进和公开清理记录见 [NOTICE.md](NOTICE.md) 和 [CHANGELOG.md](CHANGELOG.md)。维护流程见 [RELEASE_PROCESS.md](RELEASE_PROCESS.md)。原始上游发布及后续官方版本请见 [官方仓库](https://github.com/walidboulanouar/freefall)。

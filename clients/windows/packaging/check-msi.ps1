@@ -18,7 +18,7 @@
   Both msiexec logs are written next to the MSI.
 
 .EXAMPLE
-  pwsh clients/windows/packaging/check-msi.ps1 -Msi clients/windows/packaging/out/Freefall-0.3.0-x64.msi
+  pwsh clients/windows/packaging/check-msi.ps1 -Msi clients/windows/packaging/out/Freefall-0.3.2-x64.msi
 #>
 param(
   [Parameter(Mandatory = $true)] [string] $Msi,
@@ -109,6 +109,8 @@ Write-Host "Start menu: Freefall ZH Community -> $($Link.TargetPath)"
 $Python = Join-Path $InstallDir "brain\python\python.exe"
 & $Python -I -B -c "import freefall.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('installed brain imports')"
 if ($LASTEXITCODE -ne 0) { throw "the installed brain does not import" }
+& $Python -I -B -c "import freefall,sys; assert freefall.__version__ == sys.argv[1], freefall.__version__; print('installed brain version', freefall.__version__)" $Version
+if ($LASTEXITCODE -ne 0) { throw "the installed brain version does not match the MSI" }
 
 # The runner has administrative install rights; invoke ONLY the fake brain/client
 # path directly, not the guarded interactive menu or a desktop action.

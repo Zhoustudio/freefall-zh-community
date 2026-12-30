@@ -4,6 +4,14 @@ import FreefallCore
 
 extension AXNode: ContextNode {}
 
+/// One AX element compared by identity (CFEqual): the container a focus
+/// read found, for `FocusGuard`.
+public struct AXContainer: Equatable, @unchecked Sendable {
+    public let element: AXUIElement
+    public init(_ element: AXUIElement) { self.element = element }
+    public static func == (a: AXContainer, b: AXContainer) -> Bool { CFEqual(a.element, b.element) }
+}
+
 /// Answers `ax.query`: the actionable elements of the target app (or, only
 /// in a session without a target, the frontmost app) with their frames in
 /// screenshot pixels. The brain matches spoken targets ("the search field",
@@ -32,7 +40,8 @@ public enum AXSearch {
     }
 
     /// Password fields (NSSecureTextField reports role AXTextField with
-    /// subrole AXSecureTextField) are never listed, so their values never leave.
+    /// subrole AXSecureTextField) are listed by role and frame only, so their
+    /// names and values never leave.
     public static func isSecure(role: String, subrole: String) -> Bool {
         ElementContext.isSecure(role: role, subrole: subrole)
     }
@@ -78,14 +87,19 @@ public enum AXSearch {
             // or sheet inside a dialog).
             if !isRoot, transient.contains(where: { CFEqual($0.node.element, n.element) }) { continue }
             let role = n.role, subrole = n.subrole
-            if isSecure(role: role, subrole: subrole) { continue }  // and nothing under it
+            if isSecure(role: role, subrole: subrole) {
+                // Listed by role and frame only (never a name or value), so
+                // the brain's gate can tell a click or typing lands in a
+                // password field; nothing under it is walked.
+                if let f = n.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
+                    out.append((n, AXElementInfo(role: "AXSecureTextField", x: r.x, y: r.y, w: r.w, h: r.h)))
+                }
+                continue
+            }
             let layer = ElementContext.layer(role: role, subrole: subrole) ?? inherited
             let title = n.title, label = n.label
             let dateArea = n.dateArea
-            if roles.contains(role) || dateArea != nil, let f = n.frame, f.width > 1, f.height > 1,
-               let p0 = m.toShot(f.minX, f.minY), let p1 = m.toShot(min(f.maxX, m.display.x + m.display.widthPt - 0.5),
-                                                                     min(f.maxY, m.display.y + m.display.heightPt - 0.5))
-            {
+            if roles.contains(role) || dateArea != nil, let f = n.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
                 let id = n.identifier
                 let placeholder = n.string("AXPlaceholderValue") ?? ""
                 let help = String((n.string(kAXHelpAttribute) ?? "").prefix(ElementContext.nameLimit))
@@ -101,7 +115,7 @@ public enum AXSearch {
                         ? "\(dateName) — \(segmentName)" : title
                     out.append((n, AXElementInfo(role: reportedRole(role: role, subrole: subrole), title: displayTitle.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
                                                  id: id.nilIfEmpty, value: value.nilIfEmpty,
-                                                 x: p0.x, y: p0.y, w: max(1, p1.x - p0.x), h: max(1, p1.y - p0.y),
+                                                 x: r.x, y: r.y, w: r.w, h: r.h,
                                                  help: help.nilIfEmpty, ancestor: unnamed ? ancestor.nilIfEmpty : nil,
                                                  dialog: dialog.nilIfEmpty, layer: layer)))
                 }
@@ -115,6 +129,15 @@ public enum AXSearch {
             }
         }
         return (a.localizedName, out)
+    }
+
+    /// An AX frame (global points) in screenshot pixels, clipped to the
+    /// display; nil when its top-left is off the frame.
+    static func shotRect(_ f: CGRect, _ m: Mapping) -> (x: Int, y: Int, w: Int, h: Int)? {
+        guard let p0 = m.toShot(f.minX, f.minY),
+              let p1 = m.toShot(min(f.maxX, m.display.x + m.display.widthPt - 0.5), min(f.maxY, m.display.y + m.display.heightPt - 0.5))
+        else { return nil }
+        return (p0.x, p0.y, max(1, p1.x - p0.x), max(1, p1.y - p0.y))
     }
 
     /// The app's open menus, popovers, sheets and dialogs, found cheaply
@@ -188,6 +211,45 @@ public enum AXSearch {
             p = n.parent
         }
         return (role, title, context)
+    }
+
+    /// The sheet, dialog, menu, popover or window around the focused element
+    /// of the app AX may read (`FocusGuard`): what Return or Space would land
+    /// in. Off the main thread, like `focus(of:)`.
+    public static func focusContainer(of a: NSRunningApplication?) -> AXContainer? {
+        guard let a else { return nil }
+        let root = AXNode.application(pid: a.processIdentifier)
+        AXUIElementSetMessagingTimeout(root.element, 0.1)
+        guard let f = timed(root.focused) else { return nil }
+        return container(of: f).map { AXContainer($0.element) }
+    }
+
+    /// Each AX read here answers within 0.1 s: these run on the input queue,
+    /// and an app that hangs must not hold it (and Stop) for seconds.
+    static func timed(_ n: AXNode?) -> AXNode? {
+        if let n { AXUIElementSetMessagingTimeout(n.element, 0.1) }
+        return n
+    }
+
+    /// The nearest sheet, dialog, menu, popover or window that is or holds
+    /// `n` (`FocusGuard.container`), without the window fallback.
+    static func walkContainer(of n: AXNode) -> AXNode? {
+        FocusGuard<AXContainer>.container(of: n, parent: { timed($0.parent) }, role: { $0.role }, subrole: { $0.subrole })
+    }
+
+    /// `walkContainer`, else the element's window (a web field can sit
+    /// deeper than the walk goes).
+    static func container(of n: AXNode) -> AXNode? {
+        walkContainer(of: n) ?? timed(n.node(kAXWindowAttribute))
+    }
+
+    /// Where key events typed for `field` would land (`FocusGuard.fieldFocus`).
+    static func fieldFocus(_ field: AXNode, app: AXNode) -> FocusGuard<AXContainer>.FieldFocus {
+        AXUIElementSetMessagingTimeout(app.element, 0.1)
+        return FocusGuard<AXContainer>.fieldFocus(
+            focused: timed(app.focused), field: field, container: { walkContainer(of: $0) },
+            window: { timed($0.node(kAXWindowAttribute)) }, role: { $0.role }, subrole: { $0.subrole },
+            same: { CFEqual($0.element, $1.element) })
     }
 
     /// The app's on-screen window rectangles in frame pixels (the same
