@@ -13,11 +13,17 @@ from freefall.server.session import Session
 
 
 def app_fields(mcp):
-    """An MCP task record (or list) as the app sees it: MCP adds `outcome`
-    (public #1164), task.updated does not."""
+    """Project MCP records onto the legacy app's wire schema.
+
+    MCP adds `outcome` (public #1164) and the community terminal receipt.
+    Only an authenticated app explicitly declaring task.receipt receives the
+    latter; the legacy fixture below intentionally does not opt in.
+    Keep comparing every other field, including unknown additions.
+    """
     if isinstance(mcp, list):
         return [app_fields(t) for t in mcp]
-    return {k: v for k, v in mcp.items() if k != "outcome"}
+    return {k: v for k, v in mcp.items()
+            if k not in {"outcome", "receipt_status", "report"}}
 
 
 @asynccontextmanager

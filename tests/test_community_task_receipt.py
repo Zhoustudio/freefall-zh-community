@@ -153,7 +153,17 @@ def test_app_receipt_opt_in_and_same_state_update(owner, opt_in):
                 assert s.emit.call_args.kwargs["receipt_status"] == "manual"
             else:
                 assert s.emit.call_count == before
-            assert (await s.call("task_status", id=t.id))["receipt_status"] == "manual"
+            mcp = await s.call("task_status", id=t.id)
+            assert mcp["receipt_status"] == "manual"
+            assert mcp["outcome"] == "completed"
+            assert set(mcp) == {"task_id", "title", "state", "notes", "origin",
+                                "outcome", "receipt_status", "report"}
+            app = s.describe(s.tasks.get(t.id))
+            assert set(app) == ({"task_id", "title", "state", "notes", "origin"}
+                                | ({"receipt_status", "report"} if enabled else set()))
+            if enabled:
+                assert app["report"] == mcp["report"]
+                assert app["receipt_status"] == mcp["receipt_status"]
             # Reactivation and a terminal update never retain the old receipt.
             s.tasks.activate(t.id)
             s.task_receipts.pop(t.id, None)
