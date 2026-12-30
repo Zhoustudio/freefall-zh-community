@@ -56,6 +56,9 @@ BIN="$(cd "$ROOT/app" && swift build -c release --show-bin-path)"
 cp -X "$BIN/FreefallApp" "$STAGE/Contents/MacOS/Freefall"
 mkdir -p "$STAGE/Contents/Resources/zh-Hans.lproj"
 cp -X "$ROOT"/app/Resources/zh-Hans.lproj/*.strings "$STAGE/Contents/Resources/zh-Hans.lproj/"
+if /usr/libexec/PlistBuddy -c 'Print :CFBundleLocalizations' "$STAGE/Contents/Info.plist" >/dev/null 2>&1; then
+  /usr/libexec/PlistBuddy -c 'Delete :CFBundleLocalizations' "$STAGE/Contents/Info.plist"
+fi
 /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations array' "$STAGE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations:0 string zh-Hans' "$STAGE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations:1 string en' "$STAGE/Contents/Info.plist"
@@ -72,8 +75,16 @@ find "$PKG" -type d -name __pycache__ -prune -exec rm -rf {} +
   "$PYTHON" -BI -c 'import py_compile,sys; py_compile.compile(sys.argv[1],doraise=True,invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)' "$PKG/$rel"
 done
 /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.3.2' "$STAGE/Contents/Info.plist"
-"$PYTHON" -BI -c 'import py_compile,sys; py_compile.compile(sys.argv[1],doraise=True,invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)' "$PKG/$rel"
-done
+"$PYTHON" -BI - "$ROOT/src/freefall" "$PKG" <<'PY_VERIFY'
+from pathlib import Path
+import hashlib, sys
+def digests(root):
+    root = Path(root)
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*.py") if p.is_file()}
+assert digests(sys.argv[1]) == digests(sys.argv[2]), "packaged Python source differs from reviewed tree"
+print("Packaged Python source hashes verified.")
+PY_VERIFY
 "$PYTHON" -BI -c 'from freefall.brain.prompt import ELEMENT_PROMPT; from freefall.server.dispatch import safe_refusal_category as f; assert "AXIncrementor" in ELEMENT_PROMPT and f("ax_date_unverified",None)=="ax_date_unverified"'
 # Validate the actual packaged Python parser (no provider/HTTP calls).
 "$PYTHON" -BI "$ROOT/deployment/regression/instant_zh.py"
