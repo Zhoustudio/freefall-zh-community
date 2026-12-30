@@ -2475,3 +2475,39 @@
 "Queued" = "排队中";
 
 "Stopped" = "已停止";
+
+"Freefall works in Drive" = "Freefall 操控模式";
+
+"It uses your real mouse and keyboard while it acts." = "执行时会使用你的实际鼠标和键盘。";
+
+"While it acts, its pill with Stop stays on screen." = "执行期间，屏幕会始终显示带有停止按钮的控制条。";
+
+"Press Esc twice to stop it; touch the mouse or keyboard to pause it." = "连按两次 Esc 彻底停止；操作鼠标或键盘可以暂停。";
+
+"Background works behind your windows and never moves your pointer." = "后台模式在窗口后工作，不移动你的鼠标指针。";
+
+"Use Drive" = "使用操控模式";
+
+"Use Background instead" = "改用后台模式";
+
+"Switch any time in Settings; Drive needs Safety > Allow Drive mode." = "可随时在设置中切换；操控模式需要在「安全」中允许操控。";
+
+"Show in Finder" = "在访达中显示";
+
+"Start" = "开始";
+
+"Starts what you typed below. Return does the same." = "启动下方输入的任务，按回车键也可以。";
+
+"A first task: opens Calculator, through the same safety checks and mode as any task." = "首次任务：打开计算器，使用与其他任务相同的安全检查和执行模式。";
+
+"First task" = "首次任务";
+
+"Instant commands need no model: " = "即时指令无需模型：";
+
+"Hide password managers" = "隐藏密码管理器";
+
+"On: the visible part of 1Password, Bitwarden, KeePassXC, KeePassium, Strongbox, MacPass, Dashlane, LastPass, Proton Pass, Keychain Access, Passwords and password prompt windows is black in every frame. Browser extension popups are not covered." = "开启时，每帧图像中 1Password、Bitwarden、KeePassXC、KeePassium、Strongbox、MacPass、Dashlane、LastPass、Proton Pass、钥匙串访问、密码 App 及密码提示窗口的可见部分均被遮黑。浏览器扩展弹窗不在保护范围内。";
+
+"Retry model check" = "重试模型检查";
+
+"Stop Freefall" = "停止 Freefall";

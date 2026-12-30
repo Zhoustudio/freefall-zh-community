@@ -40,7 +40,7 @@ struct HistoryView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(groups, id: \.0) { g in
-                    Section(g.0) {
+                    Section(L(g.0)) {
                         ForEach(g.1) { t in row(t).tag(t.id) }
                     }
                 }
@@ -51,7 +51,7 @@ struct HistoryView: View {
             if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
                 detail(t)
             } else {
-                Text(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
+                Text(L(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search")).font(T.body).foregroundStyle(P.ink2)
             }
         }
         .tint(P.canopy)
@@ -69,7 +69,7 @@ struct HistoryView: View {
                 Text(t.started.formatted(date: .omitted, time: .shortened)).font(T.caption).foregroundStyle(P.ink3)
             }
             Spacer()
-            Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+            Text(L(formatDuration(t.duration))).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
         }
         .frame(height: 34)
         .accessibilityElement(children: .combine)
@@ -83,7 +83,7 @@ struct HistoryView: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(t.title).font(T.title).foregroundStyle(P.ink)
-                    Text(meta(t, waited: waited)).font(T.caption).foregroundStyle(P.ink2)
+                    Text(L(meta(t, waited: waited))).font(T.caption).foregroundStyle(P.ink2)
                     Text(L(t.historyStatus.label)).font(T.caption).foregroundStyle(P.ink2)
                 }
                 if let report = t.persisted.report {
@@ -134,8 +134,8 @@ struct HistoryView: View {
         let cal = Calendar.current
         let day = cal.isDateInToday(t.started) ? "Today" : cal.isDateInYesterday(t.started) ? "Yesterday"
             : t.started.formatted(.dateTime.day().month(.abbreviated))
-        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.mode.capitalized) · \(t.steps.count) actions · \(String(format: "%.1f s", t.duration))"
-        if waited > 0 { s += String(format: ", %.1f s of it waiting for you", waited / 1000) }
+        var s = "\(L(day)) \(t.started.formatted(date: .omitted, time: .shortened)) · \(L(t.mode.capitalized)) · \(t.steps.count) \(L("actions")) · \(String(format: L("%.1f s"), t.duration))"
+        if waited > 0 { s += String(format: L(", %.1f s of it waiting for you"), waited / 1000) }
         return s
     }
 
@@ -165,8 +165,8 @@ struct HistoryView: View {
             Text("\(n)").font(T.mono).foregroundStyle(P.ink3).frame(width: 16, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1)
-                Text(s.text).font(T.caption).foregroundStyle(s.ok ? P.ink3 : P.cutaway).lineLimit(1)
-                    .help(s.error ?? s.text)  // the client's whole reason for a failed step
+                Text(L(s.text)).font(T.caption).foregroundStyle(s.ok ? P.ink3 : P.cutaway).lineLimit(1)
+                    .help(L(s.error ?? s.text))  // the client's whole reason for a failed step
             }
             .frame(width: 170, alignment: .leading)
             Image(systemName: s.ok ? "checkmark" : "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(s.ok ? P.canopy : P.cutaway)
@@ -189,12 +189,12 @@ struct HistoryView: View {
                 }
                 .frame(width: width, height: 10, alignment: .leading)
                 if let waited = s.waitedMs, waited > 0 {
-                    Text(String(format: "waited %.1f s for you", waited / 1000)).font(.system(size: 9.5)).foregroundStyle(P.hold)
+                    Text(String(format: L("waited %.1f s for you"), waited / 1000)).font(.system(size: 9.5)).foregroundStyle(P.hold)
                 }
             }
             .help(zip(Self.clockNames, values).map { "\($0) \(Int($1)) ms" }.joined(separator: "  "))
             Spacer()
-            Text(String(format: "%.2f s", s.totalMs / 1000)).font(T.monoStrong.monospacedDigit()).foregroundStyle(P.ink)
+            Text(String(format: L("%.2f s"), s.totalMs / 1000)).font(T.monoStrong.monospacedDigit()).foregroundStyle(P.ink)
                 .fixedSize().frame(width: 58, alignment: .trailing)
         }
         .padding(.vertical, 9)

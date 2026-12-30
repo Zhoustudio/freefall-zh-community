@@ -111,7 +111,7 @@ struct PopoverView: View {
             } else {
                 ProgressView().controlSize(.mini)
             }
-            Text(note).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            Text(L(note)).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Spacer(minLength: 0)
             if failed { Button("Retry") { state.connect() }.buttonStyle(LinkButton()) }
@@ -125,12 +125,12 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.hold)
-                Text(offer.note).font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
+                Text(L(offer.note)).font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                Button(offer.title) { if !state.acceptModelOffer() { openSettings() } }.buttonStyle(PrimaryButton())
+                Button(L(offer.title)) { if !state.acceptModelOffer() { openSettings() } }.buttonStyle(PrimaryButton())
                 if offer.provider != nil {
                     Button("Other models") { openSettings() }.buttonStyle(LinkButton())
                 }
@@ -194,9 +194,9 @@ struct PopoverView: View {
         HStack(spacing: 6) {
             Circle().fill(P.canopy).frame(width: 6, height: 6)
             VStack(alignment: .leading, spacing: 2) {
-                Text(state.sendingText).font(T.callout).foregroundStyle(P.ink2).lineLimit(2)
+                Text(L(state.sendingText)).font(T.callout).foregroundStyle(P.ink2).lineLimit(2)
                 if let remote = state.connectedRemoteNote {
-                    Text(remote).font(T.callout).foregroundStyle(P.ink).lineLimit(2)
+                    Text(L(remote)).font(T.callout).foregroundStyle(P.ink).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
@@ -211,7 +211,7 @@ struct PopoverView: View {
             Spacer()
             HStack(spacing: 5) {
                 Circle().fill(statusText.1).frame(width: 6, height: 6)
-                Text(statusText.0).font(T.caption).foregroundStyle(P.ink2)
+                Text(L(statusText.0)).font(T.caption).foregroundStyle(P.ink2)
             }
             .accessibilityElement(children: .combine)
             Button(action: openSettings) {
@@ -234,7 +234,7 @@ struct PopoverView: View {
                 .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
+            .accessibilityLabel(L(state.listening ? "Stop listening" : "Talk"))
             .help("Talk: hold \(state.companion.talk.display)")
             TextField("Ask Freefall to do something", text: $state.draft)
                 .textFieldStyle(.plain)
@@ -270,7 +270,7 @@ struct PopoverView: View {
     func shortcutNotice(_ note: String, dismissable: Bool) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "keyboard").font(.system(size: 10)).foregroundStyle(P.hold)
-            Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            Text(L(note)).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if dismissable {
                 Button("OK") { state.talkMovedNote = nil }.buttonStyle(LinkButton())
@@ -284,7 +284,7 @@ struct PopoverView: View {
     func updateNotice(_ note: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "arrow.down.circle").font(.system(size: 10)).foregroundStyle(P.sky)
-            Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            Text(L(note)).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Download…") { state.openUpdate() }.buttonStyle(LinkButton())
             Button("Later") { state.updateNote = nil }.buttonStyle(LinkButton())
@@ -303,7 +303,7 @@ struct PopoverView: View {
                     Text(error).font(T.caption).foregroundStyle(P.cutawayInk)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 } else {
-                    Text(state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts")
+                    Text(L(state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts"))
                         .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
                 }
             }
@@ -318,9 +318,9 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 7) {
             liveToggle.padding(.bottom, 3)
             ModeSegments(mode: state.modePick, driveAllowed: state.driveConsent)
-            Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
+            Text(L(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
                  ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."
-                 : state.mode.note).font(T.callout).foregroundStyle(P.ink2)
+                 : state.mode.note)).font(T.callout).foregroundStyle(P.ink2)
                 .animation(Theme.Motion.snappy, value: state.mode)
         }
     }
@@ -339,10 +339,10 @@ struct PopoverView: View {
                         .help("Types the answer into the field you were in, through the safety checks, in the current mode.")
                 } else {
                     Button("Copy a report") { state.copyReport() }.buttonStyle(SecondaryButton())
-                        .help(DiagnosticReport.contents)
+                        .help(L(DiagnosticReport.contents))
                 }
                 Spacer()
-                if let note = state.answerNote { Text(note).font(T.caption).foregroundStyle(P.ink2) }
+                if let note = state.answerNote { Text(L(note)).font(T.caption).foregroundStyle(P.ink2) }
             }
         }
         .padding(10)
@@ -357,7 +357,7 @@ struct PopoverView: View {
                     HStack {
                         Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(1)
                         Spacer()
-                        Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
+                        Text(L(elapsed(t.duration))).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
                         Button { state.stop() } label: {
                             HStack(spacing: 4) {
                                 RoundedRectangle(cornerRadius: 1.5).fill(P.cutaway).frame(width: 7, height: 7)
@@ -391,14 +391,14 @@ struct PopoverView: View {
     func stepRow(_ s: Step, time: Double) -> some View {
         HStack(spacing: 8) {
             StepGlyph(status: s.status, time: time).background(Circle().fill(P.surfaceSunken))
-            Text(s.text).font(s.status == .active || s.status == .waiting ? T.headline : T.body)
+            Text(L(s.text)).font(s.status == .active || s.status == .waiting ? T.headline : T.body)
                 .foregroundStyle(s.status == .todo ? P.ink3 : P.ink).lineLimit(1)
-                .help(s.error ?? "")  // the client's whole reason when the words are cut short
+                .help(L(s.error ?? ""))  // the client's whole reason when the words are cut short
             Spacer()
             if s.status == .waiting {
-                Text("in \(state.countdown) s").font(T.mono).foregroundStyle(P.holdInk)
+                Text(L("in \(state.countdown) s")).font(T.mono).foregroundStyle(P.holdInk)
             } else if s.totalMs > 0 {
-                Text(String(format: "%.1f s", s.totalMs / 1000)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                Text(String(format: L("%.1f s"), s.totalMs / 1000)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
             }
         }
         .frame(height: 24)
@@ -417,8 +417,8 @@ struct PopoverView: View {
                     StepGlyph(status: t.historyStatus.glyph)
                     Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
-                    Text(ago(t.started)).font(T.caption).foregroundStyle(P.ink3).frame(width: 34, alignment: .trailing)
+                    Text(L(formatDuration(t.duration))).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                    Text(L(ago(t.started))).font(T.caption).foregroundStyle(P.ink3).frame(width: 34, alignment: .trailing)
                 }
                 .frame(height: 26)
                 .accessibilityElement(children: .combine)
@@ -440,8 +440,8 @@ struct PopoverView: View {
 
     func ago(_ d: Date) -> String {
         let s = Date().timeIntervalSince(d)
-        if s < 3600 { return "\(max(1, Int(s / 60))) m" }
-        if s < 86400 { return "\(Int(s / 3600)) h" }
+        if s < 3600 { return "\(max(1, Int(s / 60)))" + L(" m") }
+        if s < 86400 { return "\(Int(s / 3600))" + L(" h") }
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)

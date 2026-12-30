@@ -2064,7 +2064,11 @@ final class AppState: ObservableObject {
     }
 
     /// The planner context for the brain: the memory when on, else "".
-    var memoryContext: String { companion.memoryEnabled ? memory.context() : "" }
+    var memoryContext: String {
+        guard companion.memoryEnabled else { return "" }
+        let context = memory.context()
+        return context.isEmpty ? "Memory enabled; no saved items." : context
+    }
 
     func sendMemory() {
         guard status == .connected else { return }
@@ -2073,6 +2077,7 @@ final class AppState: ObservableObject {
 
     func clearMemory() {
         try? memory.clear()
+        session?.setMemory("")  // clear session-bound context before re-enabling empty memory
         sendMemory()
         objectWillChange.send()
     }

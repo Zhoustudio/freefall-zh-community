@@ -105,7 +105,7 @@ struct ModelPicksNote: View {
     var body: some View {
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(lines, id: \.self) { Text($0) }
+                ForEach(lines, id: \.self) { Text(L($0)) }
             }
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
