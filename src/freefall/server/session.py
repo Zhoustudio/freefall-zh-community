@@ -502,6 +502,8 @@ class Session:
         # Tasks whose last run ended on a question to the user (public #1164):
         # MCP reports them as needing input, not completed.
         self.asked = set()
+        # Local receipts are session-scoped; a reactivated id gets a fresh receipt.
+        self.task_receipts: dict[int, tuple[str, str]] = {}
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
         # When a client.state first named another front app (name or bundle
@@ -1342,6 +1344,8 @@ class Session:
                             self.record_stop(key, "User dismissed the task")
                     else:
                         self.stopped.discard(key)
+                        if self.task_receipts.get(key, ("", ""))[0] != "done":
+                            self.save_receipt(key, "manual", reason="你手动标记任务完成，未取得新增执行证明。")
                     await self.publish_tasks()
             case _:
                 raise ValueError("unknown event")
@@ -1387,6 +1391,17 @@ class Session:
             origin="user" if t.id in self.user_tasks else "model",
         )
 
+    def save_receipt(self, task_id, status, brain=None, result=None, reason="", mode=None):
+        from .task_receipt import task_report
+
+        # Reporting is additive and cannot change action permissions or the
+        # upstream lifecycle. If a report fails, describe_mcp gives an honest
+        # no-evidence receipt instead, never an invented successful result.
+        try:
+            self.task_receipts[task_id] = (status, task_report(status, mode or self.mode, brain, result, reason))
+        except Exception:
+            self.task_receipts.pop(task_id, None)
+
     def describe_mcp(self, t):
         """`describe` plus `outcome`, for MCP clients only (the app's
         task.updated schema stays as it is): how a finished task ended.
@@ -1401,6 +1416,18 @@ class Session:
             d["outcome"] = "needs_input" if t.id in self.asked else "completed"
         else:
             d["outcome"] = None
+        if d["outcome"] is not None:
+            from .task_receipt import task_report
+
+            # Old/externally closed tasks may have no native run evidence.
+            # Preserve upstream outcome for callers, but never promote those
+            # tasks to successful community receipts.
+            if t.id in self.task_receipts:
+                status, report = self.task_receipts[t.id]
+            else:
+                status = "stopped" if d["outcome"] == "stopped" else "asked" if d["outcome"] == "needs_input" else "unknown"
+                report = task_report(status, "unknown", reason="未记录本次实际执行的完整回馈。")
+            d.update(receipt_status=status, report=report)
         return d
 
     async def publish_tasks(self, completed=None, candidate=None):
@@ -1705,6 +1732,7 @@ class Session:
         b.typed_task = t.id in self.typed_tasks
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
+        self.task_receipts.pop(t.id, None)
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
@@ -1731,6 +1759,7 @@ class Session:
             for tid in ids:
                 self.tasks.done(tid)
                 self.stopped.add(tid)
+                self.save_receipt(tid, "stopped", reason="任务清单未能启动。")
             await self.publish_tasks()
             raise
         self.list = (listed, entries)
@@ -1831,6 +1860,7 @@ class Session:
                     self.tasks.note(message, tid)
                     self.tasks.done(tid)
                     self.stopped.add(tid)
+                    self.save_receipt(tid, "stopped", reason=message)
                     log(f"task {tid} refused at start: {message}")
                     await self.emit("error", code="task", message=message)
                     return "failed"
@@ -1868,6 +1898,7 @@ class Session:
                 self.tasks.note(f"Not started: {ended.why or 'the list ended'}", tid)
                 self.tasks.done(tid)
                 self.stopped.add(tid)
+                self.save_receipt(tid, "stopped", reason="清单结束，任务未启动。")
         if ended.not_run and ended.why != "stopped":
             await self.emit("error", code="task_list", message=message[:300])
         await self.publish_tasks()
@@ -1882,6 +1913,8 @@ class Session:
             if (t := self.tasks.get(tid)) is not None and t.status != "done":
                 self.tasks.done(tid)
                 self.stopped.add(tid)
+                if tid not in self.task_receipts:
+                    self.save_receipt(tid, "stopped", reason="清单已停止，任务未启动。")
 
     def note_frames_held(self, reason):
         """client.state's frames_held: a short reason while the client holds
@@ -1954,6 +1987,8 @@ class Session:
     def record_stop(self, task_id: int, reason: str) -> None:
         """Fixed local explanations only, never the request or screen text."""
         self.stopped.add(task_id)
+        if self.task_receipts.get(task_id, ("", ""))[0] in ("", "done", "asked", "manual"):
+            self.save_receipt(task_id, "stopped", reason=reason)
         self.tasks.note(reason, task_id)
         log(f"task {task_id} stopped: {reason}")
 
@@ -1996,6 +2031,8 @@ class Session:
         """`logged`: task_start is already in the run log (an instant open
         that goes on as a planner task, run_instant)."""
         candidate = None
+        receipt_mode = self.mode
+        result = None
         try:
             if not logged:
                 self._log_task_start(t.id)
@@ -2061,13 +2098,16 @@ class Session:
                 else:
                     log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
+            self.save_receipt(t.id, result.status, b, result, "" if result.status in ("done", "asked") else message, receipt_mode)
         except TimeoutError:
             message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform))
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
+            self.save_receipt(t.id, "timeout", b, reason=message, mode=receipt_mode)
             await self.emit("error", code="timeout", message=message)
         except asyncio.CancelledError:
+            self.save_receipt(t.id, "stopped", b, reason="任务已取消或停止。", mode=receipt_mode)
             await self._cancelled_job(t)
             raise
         except (AgentActing, DryRunOnly) as exc:
@@ -2077,8 +2117,10 @@ class Session:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
             log(f"task {t.id} refused: {code}")
+            self.save_receipt(t.id, "stopped", b, reason=str(exc), mode=receipt_mode)
             await self.emit("error", code=code, message=str(exc))
         except Exception as exc:
+            self.save_receipt(t.id, "error", b, reason=error_text(exc), mode=receipt_mode)
             await self.task_crashed(t, exc)
         self.tasks.done(t.id)
         self.current = None
@@ -2439,6 +2481,7 @@ class Session:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
+        self.task_receipts.pop(t.id, None)
         self.current = t.id
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
@@ -2463,7 +2506,9 @@ class Session:
         from .dispatch import error_code
 
         b = None
+        receipt_mode = self.mode
         status = "stopped"
+        reason = ""
         handoff = None  # the planner brain an instant open that found no app goes on with
         not_front = None  # why an opened app is not shown in front
         try:
@@ -2571,6 +2616,7 @@ class Session:
                     else "."
                 )
                 self.tasks.note(why, t.id)
+                reason = why
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}” is not done: {why}"[:300])
             elif ran and moved is not True:
                 self.stopped.add(t.id)
@@ -2578,6 +2624,7 @@ class Session:
                 why = (self.TYPE_NOT_SEEN if unverified else self.SCROLL_NOT_SEEN)[status]
                 self.tasks.note(why, t.id)
                 log(f"task {t.id} stopped: {why}")
+                reason = why
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}”: {why}"[:300])
             elif not ran:
                 self.stopped.add(t.id)
@@ -2606,15 +2653,18 @@ class Session:
                         else self.open_not_found_hint(intent)
                     )
                 why = hint or self.INSTANT_ERRORS.get(code, why)
+                reason = why
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
             else:
                 status = "done"
         except AgentActing as exc:
+            reason = str(exc)
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
             log(f"task {t.id} refused: {acting_code(exc)}")
             await self.emit("error", code=acting_code(exc), message=str(exc))
         except instant.InstantError as exc:
+            reason = str(exc)
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
             log(f"task {t.id} stopped: Instant command could not begin")
@@ -2622,13 +2672,16 @@ class Session:
         except TimeoutError:
             status = "timeout"
             message = "Task exceeded its time limit"
+            reason = message
             self.record_stop(t.id, message)
             await self.emit("error", code="timeout", message=message)
         except asyncio.CancelledError:
+            self.save_receipt(t.id, "stopped", b, reason="任务已取消或停止。", mode=receipt_mode)
             await self._cancelled_job(t)
             raise
         except Exception as exc:
             status = "error"
+            reason = error_text(exc)
             await self.task_crashed(t, exc)
         finally:
             if self.telemetry:
@@ -2637,6 +2690,7 @@ class Session:
             # The same task goes on, planned (instant_fallback); plan() ends it.
             await self.plan(handoff, t, logged=True)
             return
+        self.save_receipt(t.id, status, b, reason=reason, mode=receipt_mode)
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()

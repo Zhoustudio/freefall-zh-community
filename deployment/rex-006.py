@@ -125,7 +125,13 @@ def format_report(text, width=None):
 
 def show_status(t, seen=None):
     status=t.get("outcome") or t.get("state") or "未知"
-    print("状态：",safe(STATUS_ZH.get(status,status)),flush=True)
+    # Native outcome is kept for polling compatibility, but a manual closure
+    # or missing receipt must not be presented as actual completed work.
+    receipt=t.get("receipt_status")
+    label = ("手动标记完成（未经核验）" if receipt == "manual" else
+             "未取得完成证明" if status == "completed" and receipt != "done" else
+             STATUS_ZH.get(status,status))
+    print("状态：",safe(label),flush=True)
     report=t.get("report")
     if isinstance(report,str) and report.strip():
         if seen is None or report not in seen:
@@ -192,7 +198,7 @@ def main():
         print("REX006-TEST-TASK",task)
         result=wait_task(task)
         if result.get("outcome") in TERMINAL: call("set_mode",mode=prior_mode)
-        if result.get("outcome") != "completed": raise ControlError("干跑未完成")
+        if result.get("outcome") != "completed" or result.get("receipt_status") != "done": raise ControlError("干跑未取得完成证明")
         print("REX006-DRY-RUN-OK"); return
     if readline is not None:
         # Do not retain requests (which may contain private information).

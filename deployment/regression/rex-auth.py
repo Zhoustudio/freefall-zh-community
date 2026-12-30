@@ -1,5 +1,7 @@
 """Offline mock peer: no real Freefall, credentials or actions."""
 import importlib.util
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -83,6 +85,13 @@ class RexAuthTests(unittest.TestCase):
     def test_shared_socket(self):
         self.sock.chmod(0o666)
         self.refused_before_connect()
+
+    def test_manual_outcome_not_presented_as_success(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rex.show_status({"outcome":"completed", "receipt_status":"manual", "report":"未经核验"})
+        self.assertIn("手动标记完成（未经核验）", buf.getvalue())
+        self.assertNotIn("状态： 已完成", buf.getvalue())
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
