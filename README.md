@@ -2,7 +2,7 @@
 
 > Independent, unofficial Chinese community edition based on [Freefall by Walid Boulanouar and contributors](https://github.com/walidboulanouar/freefall). 非官方衍生项目，与 Freefall 原作者和 OpenAI 无隶属、授权或背书关系。
 
-本中文增强版源自上游 v0.3.0，安全候选已回补上游 v0.3.2 源码与测试，保留原设计与 MIT 许可，包含简体中文界面、普通话指令、书面任务回馈、任务历史和 Rex 本机入口、日期控件及复杂任务的有界改进。完整功能效果取决于模型、系统权限和目标应用，不保证达到 Skydive 或最新版上游的所有能力。
+本中文增强版源自上游 v0.3.0，本次安全版已回补上游 v0.3.2 源码与测试，保留原设计与 MIT 许可，包含简体中文界面、普通话指令、书面任务回馈、任务历史和 Rex 本机入口、日期控件及复杂任务的有界改进。完整功能效果取决于模型、系统权限和目标应用，不保证达到 Skydive 或最新版上游的所有能力。
 
 ## 与上游 Freefall v0.3.0 的差异
 
@@ -28,12 +28,12 @@
 
 | 目标平台 | 安装包 | 发行与验收范围 |
 |---|---|---|
-| Apple Silicon Mac（macOS 14+） | [下载 DMG](https://github.com/Zhoustudio/freefall-zh-community/releases/download/v0.3.0-zh-community.1/Freefall-ZH-macOS-arm64.dmg) · [说明及校验](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.0-zh-community.1) | 0.3.0 中文社区预览；Mac 本机测试，ad-hoc 签名，未 Apple 公证 |
-| Windows x64（10/11，实际设备待核验） | [下载 MSI](https://github.com/Zhoustudio/freefall-zh-community/releases/download/v0.3.1-zh-community.windows-preview.1/Freefall-ZH-Windows-x64-preview.msi) · [说明及校验](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.1-zh-community.windows-preview.1) | 0.3.1 中文终端社区预览；[原生 Windows-2025 CI](https://github.com/Zhoustudio/freefall-zh-community/actions/runs/52562519047) 编译、安装、模拟书面回馈、卸载成功；未 Authenticode 签名，物理电脑实际操控尚未验收 |
+| Apple Silicon Mac（macOS 14+） | [下载 DMG](https://github.com/Zhoustudio/freefall-zh-community/releases/download/v0.3.2-zh-community.1/Freefall-ZH-macOS-arm64.dmg) · [说明及校验](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.2-zh-community.1) | 0.3.2 中文安全预览；Mac 本机升级与离线自检，ad-hoc 签名，未 Apple 公证 |
+| Windows x64（10/11，实际设备待核验） | [下载 MSI](https://github.com/Zhoustudio/freefall-zh-community/releases/download/v0.3.2-zh-community.windows-preview.1/Freefall-ZH-Windows-x64-preview.msi) · [说明及校验](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.2-zh-community.windows-preview.1) | 0.3.2 中文终端安全预览；[原生 Windows-2025 CI](https://github.com/Zhoustudio/freefall-zh-community/actions/runs/52651994197) 编译、干净安装、旧版升级、源文件哈希、模拟回馈、卸载通过；未 Authenticode 签名，物理电脑实际操控尚未验收 |
 
 直接下载安装包不需要自行编译。请同时下载**对应发行**的 SHA256SUMS，按 [INSTALL.md](INSTALL.md) 核验及安装，使用自己的模型、凭据和正常系统授权。不关闭安全机制。
 
-上述功能差异表主要描述 Mac 中文增强版，Windows 使用独立 Rust 原生终端和中文菜单，并非 Mac 图形界面的完整移植；Codex 订阅、Drive、全双工语音、Mac 专属操作功能暂不支持。具体安全边界与固定源码见 [Windows x64 发行标签](https://github.com/Zhoustudio/freefall-zh-community/tree/v0.3.1-zh-community.windows-preview.1)。Windows ARM64、Intel Mac 与 Linux 不提供已验收社区安装包。
+上述功能差异表主要描述 Mac 中文增强版，Windows 使用独立 Rust 原生终端和中文菜单，并非 Mac 图形界面的完整移植；Codex 订阅、Drive、全双工语音、Mac 专属操作功能暂不支持。具体安全边界与固定源码见 [Windows x64 发行标签](https://github.com/Zhoustudio/freefall-zh-community/tree/v0.3.2-zh-community.windows-preview.1)。Windows ARM64、Intel Mac 与 Linux 不提供已验收社区安装包。
 
 [查看全部社区发行](https://github.com/Zhoustudio/freefall-zh-community/releases)。
 
@@ -42,6 +42,7 @@
 社区版与官方版更新渠道相互独立。当前没有配置社区签名更新密钥，因此只接受手动核对版本和重新构建，不能自动安装未验证更新。
 
 ## 安全与隐私
+本次已合入 [上游 v0.3.1 凭证确认修复](https://github.com/walidboulanouar/freefall/security/advisories/GHSA-cc54-3fw8-r5f3) 及 [v0.3.2 安全修复](https://github.com/walidboulanouar/freefall/releases/tag/v0.3.2)，同时保留中文功能。敏感凭证、登录、支付及系统级动作应由本人确认。已输入文本的日志与中文回馈增加脱敏；不意味着全部隐私风险消除。建议更新至本页列出的新版，旧版仅保留历史和回滚用途。
 电脑操作助手需要高敏感系统权限。只授予实际需要的录屏、辅助功能、麦克风权限；不关闭 Gatekeeper，不共享 API 密钥或设备签名私钥。远程模型可能接收当前任务的屏幕、文字、语音等数据；具体取决于模型与模式。退出前确认任务结束，遇到异常可使用停止控制。详见 [SECURITY.md](SECURITY.md) 和 [发布前安全及测试审查](SECURITY-REVIEW.md)。
 
 ## 许可证

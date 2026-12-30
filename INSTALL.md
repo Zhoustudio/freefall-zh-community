@@ -2,22 +2,22 @@
 
 ## 选择安装包
 
-无需自己编译：[Mac Apple Silicon DMG](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.0-zh-community.1)，或 [Windows x64 MSI](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.1-zh-community.windows-preview.1)。两种均为非官方社区预览，分别核实对应发行的校验文件。不要将不同平台的校验文件混用。
+无需自己编译：[Mac Apple Silicon DMG](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.2-zh-community.1)，或 [Windows x64 MSI](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.2-zh-community.windows-preview.1)。两种均为非官方社区预览，分别核实对应发行的校验文件。不要将不同平台的校验文件混用。
 
 ## Windows x64 安装与首次使用
 
-1. 在 [Windows 0.3.1 预览发行](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.1-zh-community.windows-preview.1) 下载 `Freefall-ZH-Windows-x64-preview.msi` 与 `SHA256SUMS`。在下载目录打开正常 PowerShell：
+1. 在 [Windows 0.3.2 安全预览发行](https://github.com/Zhoustudio/freefall-zh-community/releases/tag/v0.3.2-zh-community.windows-preview.1) 下载 `Freefall-ZH-Windows-x64-preview.msi` 与 `SHA256SUMS`。在下载目录打开正常 PowerShell：
 
    ```powershell
    Get-FileHash -Algorithm SHA256 .\Freefall-ZH-Windows-x64-preview.msi
    ```
 
-   本次发行 MSI 的 SHA-256 必须与发行文件逐字一致：`3cd431822fa4a2ee7295f67bccddf42d56059d003dfadea1e72f6f9d4a9cb998`。不同则停止安装。Windows 云端测试报告：[run 52562519047](https://github.com/Zhoustudio/freefall-zh-community/actions/runs/52562519047)。
+   本次发行 MSI 的 SHA-256 必须与发行文件逐字一致：`6eaf92d6432d4ef9217e76d041446845763c82f457970027dc6785330ab08f73`。不同则停止安装。Windows 云端测试报告：[run 52651994197](https://github.com/Zhoustudio/freefall-zh-community/actions/runs/52651994197)。
 2. 双击 MSI，按照系统正常安装提示完成；社区版使用 `C:\Program Files\Freefall ZH Community` 独立安装目录，不覆盖上游、不修改机器 PATH。它**尚未 Authenticode 签名**，可能被 Smart App Control 或系统策略拒绝；不要绕过任何系统安全警告或关闭安全功能。若不被允许运行，请停止并等待可靠签名/兼容性验证。Windows 10/11 x64 是目标范围，不承诺所有硬件和版本已验证。
 3. 从开始菜单选择 **Freefall ZH Community**，使用普通用户运行。先选 1 自检，再选 2 离线模拟，中文书面回馈会在终端显示；模拟不触碰真实桌面、不调用付费模型。后续如主动选择 DEEPSEEK 实际任务，需自行提供本次合法密钥、了解数据发送与费用，并在授权范围内操作；真实终端任务尚未完成物理电脑实测。不支持 Windows Codex 订阅路径、Drive 及 Mac 图形/语音功能的完整对等。默认不自动回退至收费模型。
-4. 通过「设置 → 应用 → 已安装的应用」卸载 **Freefall ZH Community**；保留用户数据和原版。升级前记录安装版本，确保原来可回退版本仍可用。不可把已通过的 Windows 云端模拟当成所有真实电脑验收。
+4. 通过「设置 → 应用 → 已安装的应用」卸载 **Freefall ZH Community**；保留用户数据和原版。升级前记录安装版本，确保原来可回退版本仍可用；本次已在原生CI验收社区0.3.1升级至0.3.2。不可把已通过的 Windows 云端模拟当成所有真实电脑验收。
 
-Windows 源码与 MSI 构建脚本保存在固定[发行标签](https://github.com/Zhoustudio/freefall-zh-community/tree/v0.3.1-zh-community.windows-preview.1)；本页默认分支的下面 `install.sh` 仅用于 Mac，不在 Windows 运行。
+Windows 源码与 MSI 构建脚本保存在固定[发行标签](https://github.com/Zhoustudio/freefall-zh-community/tree/v0.3.2-zh-community.windows-preview.1)；本页默认分支的下面 `install.sh` 仅用于 Mac，不在 Windows 运行。
 
 ## macOS Apple Silicon
 

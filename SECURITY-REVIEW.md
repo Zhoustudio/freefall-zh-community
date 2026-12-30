@@ -1,3 +1,14 @@
+# 0.3.2 中文社区安全回补审查
+
+- 上游安全源码基线 `23c2f77a6c980ef8a0a006e224c8325723bce5bb`（v0.3.2），包含 v0.3.1 [凭证输入确认修复](https://github.com/walidboulanouar/freefall/security/advisories/GHSA-cc54-3fw8-r5f3)。核心门禁、系统项识别与权限提示模块与该上游版本一致。合入重复发送、焦点复核、密码管理器遮蔽与输入文本脱敏；中文历史及反馈增加同样的脱敏处理。
+- Mac 打包源码 `e7995beaa218e6162c30951d4fed4ccde74563ec`；DMG SHA-256 `281286e66cef367b7eb1f84d66c9a9f7b51936f75cd978ac8579e9f2520b83dc`，包内 Python 文件 113/113 与源码相同。全量 Python 首次 7877 通过、3 个问题分别在修订文档测试和含完整测试依赖的隔离 Python 环境中复验通过，46 条件跳过；Swift 650 通过，另 1 个键盘布局实机环境测试原社区版也有相同失败。已安装新版的离线 Demo 自检通过。
+- Windows 打包源码 `6a597f682e999305a41ae59b8b0dedbb148680b7`；[CI 52651994197](https://github.com/Zhoustudio/freefall-zh-community/actions/runs/52651994197)，MSI SHA-256 `6eaf92d6432d4ef9217e76d041446845763c82f457970027dc6785330ab08f73`。原生 Rust 与合成安全测试、干净安装、旧版升级、安装源码校验、中文回馈及卸载过关；未验证实际物理桌面操作、所有模型及系统策略。
+- 依赖锁定未增加第三方版本；Pillow 13.0.0 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 中危拒绝服务暂无正式修复，产品源码未直接使用受影响 ImageMath 运算，不宣称完全不可达。持续跟踪。Mac/Windows 公版仍未完成开发者签名公证，不绕过系统信任机制。
+
+下方保留前一社区版本的历史验收记录；不代表新发行的测试或现状。
+
+---
+
 # 社区 v0.3.0-zh-community.1 发布前审查
 
 **审查日期：2026-12-29。范围：本次公开源码和 macOS Apple Silicon 安装候选；不代表上游官方审计或安全认证。**
