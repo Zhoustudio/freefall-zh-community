@@ -300,9 +300,10 @@ pub fn run_with_output(
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
-    // The Windows Start menu check shows its stdout: only the missing key
-    // hint, nothing else, and like any bare launch it sends no frame.
-    if windows_probe {
+    // The stock Windows Start menu check shows only the missing key hint.
+    // The strict community launcher instead needs the authenticated owner
+    // and no-screen markers below. Both branches remain connection-only.
+    if windows_probe && !c.cfg.require_task_receipt {
         if let Some(env) = created.missing_key_env.as_deref() {
             output(missing_key_fix(env, c.cfg.platform.as_deref(), key_set_here(env)));
         }
