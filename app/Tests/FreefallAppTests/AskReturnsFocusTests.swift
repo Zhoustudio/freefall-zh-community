@@ -230,4 +230,71 @@ import Testing
         s.appActivated(Self.safari)
         #expect(s.draft == "open the rep" && p.closed == 0)
     }
+
+    func privateState(_ suite: String) -> (AppState, Probe, UserDefaults) {
+        let (s, p, store) = makeState(.drive, suite)
+        s.session = nil
+        s.status = .off
+        s.driveConsent = true
+        s.mode = .drive
+        s.captureMode = .app
+        s.privateApp = "SyntheticSafari"
+        s.privateDriveProcess = { name in name == "SyntheticSafari" && p.alive ? Self.safariID : nil }
+        s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
+        var config = SessionConfig()
+        config.mode = .drive
+        config.driveConsent = true
+        config.captureMode = .app
+        config.targetApp = "SyntheticSafari"
+        s.session = ClientSession(config: config)
+        s.status = .connected
+        s.commandBoxHasKeyboard = { false }
+        s.sendPrivateAsk = { _, text, _, allowed in
+            if allowed() { p.sent.append((text, p.front)) }
+        }
+        return (s,p,store)
+    }
+
+    @Test func privateDriveUsesTheSharedAppRatherThanThePreviousApp() {
+        let (s,p,store) = privateState("ai.freefall.tests.private-drive.1")
+        defer { store.removePersistentDomain(forName: "ai.freefall.tests.private-drive.1") }
+        p.front = Self.freefall
+        s.appBeforeBox = ProcessIdentity(pid: 777, startSec: 1, startUsec: 0)
+        s.draft = "synthetic task"
+        s.ask("synthetic task")
+        #expect(p.activated == [Self.safari] && p.sent.first?.front == Self.safari)
+        #expect(s.draft.isEmpty)
+    }
+
+    @Test func privateDriveTimeoutMissingAppAndStopPreserveDraft() {
+        for scenario in ["timeout", "missing", "stop", "replaced"] {
+            let suite = "ai.freefall.tests.private-drive." + scenario
+            let (s,p,store) = privateState(suite)
+            defer { store.removePersistentDomain(forName: suite) }
+            p.front = Self.freefall
+            s.draft = "synthetic task"
+            switch scenario {
+            case "timeout": p.comesForwardAfter = 10000
+            case "missing": p.alive = false
+            case "stop": p.comesForwardAfter = 2; p.onPoll = { s.session?.userStop() }
+            default: p.comesForwardAfter = 2; p.onPoll = { p.alive = false }
+            }
+            s.ask("synthetic task")
+            #expect(p.sent.isEmpty, "scenario: \(scenario)")
+            #expect(s.draft == "synthetic task")
+        }
+    }
+
+    @Test func privateDriveRechecksAfterFreshStateBeforePosting() {
+        let (s,p,store) = privateState("ai.freefall.tests.private-drive.2")
+        defer { store.removePersistentDomain(forName: "ai.freefall.tests.private-drive.2") }
+        p.front = Self.safari
+        s.sendPrivateAsk = { _, text, _, allowed in
+            p.front = 777
+            if allowed() { p.sent.append((text, p.front)) }
+        }
+        s.ask("synthetic task")
+        #expect(p.sent.isEmpty && s.draft == "synthetic task")
+    }
+
 }

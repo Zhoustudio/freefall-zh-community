@@ -2511,3 +2511,6 @@
 "Retry model check" = "重试模型检查";
 
 "Stop Freefall" = "停止 Freefall";
+
+"Shared app not ready" = "共享应用未就绪";
+"The selected app is not in front or its identity changed. No task was started. Check the shared app and try again." = "所选应用未在前台或进程身份已改变。未启动任务，请核对共享应用后重试。";

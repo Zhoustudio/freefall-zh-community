@@ -72,13 +72,22 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     }
 }
 
+/// A Private Drive typed request is bound to the exact running app the user
+/// shared. A reconnect or focus change must not silently dispatch it elsewhere.
+struct PrivateDriveBinding: Equatable {
+    let name: String
+    let process: ProcessIdentity
+}
+
 /// A request waiting for the brain. A string literal is a typed request.
 struct PendingText: Equatable, ExpressibleByStringLiteral {
     var text: String
     var replay = false
-    init(text: String, replay: Bool = false) {
+    var privateDrive: PrivateDriveBinding? = nil
+    init(text: String, replay: Bool = false, privateDrive: PrivateDriveBinding? = nil) {
         self.text = text
         self.replay = replay
+        self.privateDrive = privateDrive
     }
     init(stringLiteral value: String) { self.init(text: value) }
 }
@@ -1346,7 +1355,13 @@ final class AppState: ObservableObject {
             if !self.firstLook { self.sendMemory() }  // before any queued request, so its plan gets it
             let queued = self.pendingText
             self.pendingText.removeAll()
-            queued.forEach { self.session?.sendText($0.text, replay: $0.replay) }
+            queued.forEach { request in
+                if let binding = request.privateDrive {
+                    self.sendPrivateDrive(s, request.text, request.replay, binding)
+                } else {
+                    self.session?.sendText(request.text, replay: request.replay)
+                }
+            }
             if self.reconnectAttempt > 0 {  // back after a drop: say so
                 self.reconnectAttempt = 0
                 self.notify(.reconnected, state: .done)
@@ -1453,11 +1468,11 @@ final class AppState: ObservableObject {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
             return  // the draft stays, so the request can be sent again once it is fixed
         }
-        draft = ""  // before the wait below, which may put the request back
-        if firstTaskPending { firstTaskWatch = (t, nil, effectiveMode == .dryRun, answer) }
-        firstTaskPending = false  // a task was asked: the first-task card is done
-        firstTaskFix = nil
-        firstTaskAlertWaiting = false
+        if !replay, (session?.config.mode ?? effectiveMode) == .drive, captureMode == .app {
+            askPrivateDrive(t)
+            return
+        }
+        beginAsk(t)
         // Drive: the app that was in front before the command box opened
         // gets the keyboard back first, or the first key line goes to Freefall.
         let back = takeFocusReturn()
@@ -1495,6 +1510,93 @@ final class AppState: ObservableObject {
             pendingText.append(PendingText(text: t, replay: replay))
             if status != .connecting { connect() }
         }
+    }
+
+    private func beginAsk(_ text: String) {
+        draft = ""
+        if firstTaskPending { firstTaskWatch = (text, nil, effectiveMode == .dryRun, answer) }
+        firstTaskPending = false
+        firstTaskFix = nil
+        firstTaskAlertWaiting = false
+    }
+
+    var privateDriveProcess: (String) -> ProcessIdentity? = { name in
+        guard let app = Apps.find(name), !app.isTerminated else { return nil }
+        return ProcessIdentity.of(app.processIdentifier)
+    }
+    private var askStopRevision = 0
+
+    private func privateDriveRefused(_ text: String) {
+        if draft.isEmpty { draft = text }
+        notify(CompanionNotice(short: "Shared app not ready",
+                               full: "The selected app is not in front or its identity changed. No task was started. Check the shared app and try again."),
+               state: .error)
+    }
+
+    private func privateDriveBound(_ binding: PrivateDriveBinding, session s: ClientSession? = nil) -> Bool {
+        guard driveConsent, effectiveMode == .drive, captureMode == .app,
+              sharedApp == binding.name, frontmostPID() == binding.process.pid,
+              ProcessIdentity.stillBound(binding.process, current: processIdentity(binding.process.pid)),
+              privateDriveProcess(binding.name) == binding.process,
+              !commandBoxHasKeyboard() else { return false }
+        if let s {
+            return session === s && status == .connected && disclosureAccepted
+                && s.config.mode == .drive && s.config.driveConsent && s.config.captureMode == .app
+                && s.config.targetApp == binding.name && s.acceptsNewInput
+        }
+        return true
+    }
+
+    /// Same fresh-state reporting as ordinary Drive. Check again just before
+    /// dispatch so scope/consent/focus and an intervening Stop stay binding.
+    lazy var sendPrivateAsk: (ClientSession, String, Bool, @escaping () -> Bool) -> Void = { session, text, replay, allowed in
+        session.reportStateNow { [weak session] in
+            if allowed() { session?.sendText(text, replay: replay) }
+        }
+    }
+
+    private func sendPrivateDrive(_ s: ClientSession, _ text: String, _ replay: Bool, _ binding: PrivateDriveBinding) {
+        let serial = askStopRevision
+        let stop = s.stopRevision
+        func allowed() -> Bool {
+            guard askStopRevision == serial, s.stopRevision == stop,
+                  privateDriveBound(binding, session: s) else {
+                privateDriveRefused(text)
+                return false
+            }
+            return true
+        }
+        guard allowed() else { return }
+        sendPrivateAsk(s, text, replay, allowed)
+    }
+
+    private func askPrivateDrive(_ text: String) {
+        guard driveConsent, let name = sharedApp, let process = privateDriveProcess(name),
+              process.pid != ownPID else { privateDriveRefused(text); return }
+        let binding = PrivateDriveBinding(name: name, process: process)
+        let startedSession = session
+        let sessionStop = startedSession?.stopRevision
+        let serial = askStopRevision
+        beginAsk(text)
+        // Only this user submit may activate the already-shared app. Use the
+        // upstream process-bound focus return; its ordinary timeout is not a
+        // successful Private Drive readiness signal.
+        let finish = { [weak self] in
+            guard let self else { return }
+            guard self.askStopRevision == serial, self.session === startedSession,
+                  startedSession?.stopRevision == sessionStop, self.privateDriveBound(binding) else {
+                self.privateDriveRefused(text)
+                return
+            }
+            if let s = startedSession, self.status == .connected, self.disclosureAccepted {
+                self.sendPrivateDrive(s, text, false, binding)
+            } else {
+                self.pendingText.append(PendingText(text: text, privateDrive: binding))
+                if self.status != .connecting { self.connect() }
+            }
+        }
+        if frontmostPID() == process.pid, !commandBoxHasKeyboard() { finish() }
+        else { returnFocus(to: process, then: finish) }
     }
 
     /// The command box opened but macOS did not give Freefall the keyboard
@@ -1733,6 +1835,7 @@ final class AppState: ObservableObject {
     }
 
     func stop() {
+        askStopRevision += 1
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
         session?.userStop()
         cancelFirstLook("Stopped before it finished.")

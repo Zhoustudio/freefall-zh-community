@@ -140,6 +140,7 @@ public final class ClientSession {
     public private(set) var sessionID: String?
     public private(set) var busy = false
     public private(set) var stopped = false
+    public private(set) var stopRevision = 0
     private var stopAcknowledged = false
     private var readyPending = false
     private var seenTaskIDs = Set<String>()
@@ -649,6 +650,7 @@ public final class ClientSession {
     /// The user stopped this session's sharing. Never cleared: a new session
     /// shares again.
     private(set) var sharingStoppedByUser = false
+    public var acceptsNewInput: Bool { !closed && !sharingStoppedByUser && mayTalk }
 
     func userStoppedSharing(_ source: ScreenCapturer) {
         guard capturer === source, !closed, !sharingStoppedByUser else { return }
@@ -2636,6 +2638,7 @@ public final class ClientSession {
     /// screen. The brain answers the nack with "Paused", or with nothing when
     /// a touch already paused the task, so the client says it.
     public func userStop() {
+        stopRevision += 1
         readyPending = false
         stopAcknowledged = false
         halt(nack: .escape)
