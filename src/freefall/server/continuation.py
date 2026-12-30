@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 from ..redact import redact
+from ..typed_text import scrub as scrub_typed
 
 MAX_FINDINGS = 8000
 MAX_ROOT = 16000
@@ -28,7 +29,7 @@ def is_followup(text: str) -> bool:
 
 
 def clean(text, limit):
-    text = redact(str(text or "")).replace("<<<", "").replace(">>>", "")
+    text = scrub_typed(redact(str(text or ""))).replace("<<<", "").replace(">>>", "")
     text = "".join(c for c in text if c in "\n\t" or ord(c) >= 32 and not 127 <= ord(c) <= 159)
     return text if len(text) <= limit else text[:limit] + "\n[record explicitly truncated]"
 
@@ -63,5 +64,5 @@ def continuation_hint(old: Continuation) -> str:
         + FENCE_START + "\nOrigin: " + source + "\nOriginal request: " + clean(old.root, MAX_ROOT)
         + "\nLast request: " + clean(old.last, 2000) + "\nPrior status: " + old.status
         + "\nReported findings (not independently verified):\n"
-        + "\n".join(old.findings) + "\n" + FENCE_END
+        + "\n".join(clean(v, MAX_FINDINGS) for v in old.findings) + "\n" + FENCE_END
     )

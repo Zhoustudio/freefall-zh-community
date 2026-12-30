@@ -39,6 +39,7 @@ from ..elements import PROMPT_VALUE_CHARS, SECRET_FIELD_NAME, SECURE_ROLES, Elem
 from ..commands import (
     ELEMENT_VERBS,
     GUIDE_VERBS,
+    QUICK_READ_VERBS,
     MAX_LABEL_CHARS,
     MAX_STROKE_POINTS,
     MAX_STROKES_PER_TURN,
@@ -3318,6 +3319,8 @@ class Brain:
         line still runs: letting go of what is held always does (as
         `_stroke_limit`), so a `hold shift` before the refused line is not
         left down."""
+        if getattr(self, "quick_read", False) and cmd.verb not in QUICK_READ_VERBS:
+            return True
         if self._refused_turn and not self.cfg.guide and self._lets_go(cmd):
             return False
         held = self.gate.held_keys()

@@ -35,6 +35,7 @@ from ..commands import (
     COORD_VERBS,
     ELEMENT_REF_VERBS,
     GUIDE_VERBS,
+    QUICK_READ_VERBS,
     MAX_ACT_LINES,
     MUTATING,
     Command,
@@ -368,6 +369,7 @@ class WireSink(Executor):
         # only where `Session.scripted_ok` allows that planner. `provider` is
         # the task's own pick, which can differ from the session's (public #3124).
         self.scripted = scripted
+        self.quick_read = False
         self.provider = provider
         self.clipboard_said = False
         # The brain's stop check (SessionBrain sets it): asked again after the
@@ -427,6 +429,8 @@ class WireSink(Executor):
         s = self.s
         if self.scripted and not s.scripted_ok(self.item_mode(), self.provider):
             return ExecResult(cmd, error="dry_run_only")
+        if getattr(self, "quick_read", False) and cmd.verb not in QUICK_READ_VERBS:
+            return ExecResult(cmd, error="guide_mode: explicit read-only query never acts")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")

@@ -37,6 +37,7 @@ from ..typed_text import remember as remember_typed
 from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore, parse_element
 from ..types import Frame
+from .continuation import Continuation, clean as continuation_clean, continuation_hint, is_followup, merge_findings
 
 # The task path: the safety gate's rules, the planner loop, the speech and
 # model HTTP clients, image decoding. A session answers session.created
@@ -606,6 +607,8 @@ class Session:
         # text), dropped when it is cleared, when the mode changes and after
         # HISTORY_TTL_S. In this session only; never in run logs.
         self._history = []  # (brain clock, mode, request, result, from_user)
+        self._continuation: Continuation | None = None
+        self._continuation_epoch = 0
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
@@ -1264,6 +1267,7 @@ class Session:
                     if not self.consent and self.mode == "drive":
                         await self.stop(reason="Drive consent was withdrawn")
                         self.mode = "dry-run"
+                        self.clear_continuation()
                     elif not self.consent and getattr(self.planning, "drive_grant", None) is not None:
                         # Drive was turned off while a task ran on its Drive
                         # ask's yes: that task ends, as a Drive session's would.
@@ -1298,6 +1302,7 @@ class Session:
                 self.memory = text.strip()
                 if not self.memory:  # Memory turned off or cleared: forget the earlier tasks too
                     self._history.clear()
+                    self.clear_continuation()
                 # The app syncs memory only after it accepted session.created's
                 # companies, and before any request it queued.
                 self.start_warming()
@@ -1483,7 +1488,7 @@ class Session:
 
         return get_pointer(self.cfg.pointer, self.cfg)
 
-    def brain(self, provider=None, decider=None, planning=False, model=None):
+    def brain(self, provider=None, decider=None, planning=False, model=None, quick_read=False):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands)."""
         cfg = self.cfg
@@ -1498,6 +1503,7 @@ class Session:
         # The sink checks each line against the planner that writes it: the
         # model object when one is given (a routine's NoModel), else the spec.
         sink = WireSink(self, scripted=planning and scripted(spec), provider=model.name if model else spec)
+        sink.quick_read = quick_read
         planned = planning and model is None
         try:
             client_platform = resolve_platform(self.platform)
@@ -1505,7 +1511,7 @@ class Session:
             client_platform = None  # a platform name it does not know: off unless set
         read_back = read_back_flags(cfg, client_platform)
         sync_held(sink.held, self.state.get("held", []))
-        guide = self.mode == "guide"
+        guide = self.mode == "guide" or quick_read
         b = SessionBrain(
             provider=model or get_provider(spec, cfg),
             decider=decision,
@@ -1549,6 +1555,13 @@ class Session:
                 read_back_stop_on_change=planned and read_back[1],
             ),
         )
+        if quick_read:
+            b.quick_read = True
+            b.hints.append(
+                "Explicit read-only query: use only visible content and the permitted element table. "
+                "Return a concise written observation; if not visible, say exactly what is unknown. "
+                "No navigation, input, task creation, drawings, or speculation."
+            )
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
         if planning and self.draw_notes:
@@ -1576,7 +1589,7 @@ class Session:
             hint = history_hint(earlier)
             b.hints.append(hint)
             b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log
-        if guide and self.guide_history:
+        if guide and not quick_read and self.guide_history:
             b.hints.append(
                 "Earlier in this conversation (oldest first):\n"
                 + "\n".join(f"- User asked: {q!r}; you answered: {a}" for q, a in self.guide_history[-GUIDE_HISTORY:])
@@ -1602,6 +1615,46 @@ class Session:
         _ = self.history  # expire first
         self._history.append((self.clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks))
         del self._history[:-TASK_HISTORY]
+
+    def clear_continuation(self):
+        self._continuation = None
+        self._continuation_epoch += 1
+        brain = self.planning
+        if brain is not None and (old := getattr(brain, "continuation", None)) is not None:
+            hint = getattr(brain, "continuation_hint_text", None)
+            brain.hints = [h for h in brain.hints if h != hint]
+            brain.private_hints = [h for h in brain.private_hints if h != hint]
+            brain.continuation = None
+
+    def continuation_for(self, text, user):
+        old = self._continuation
+        if old is not None and (not self.memory or not self.owner or old.mode != self.mode
+                or self.clock.now() - old.updated > HISTORY_TTL_S):
+            self._continuation = old = None
+        # The owner on the app may continue a local-client task, but a client
+        # cannot pull the app user's prior result across origins.
+        if old is not None and (old.user == user or (user and not old.user)) and is_followup(text):
+            return old
+        return None
+
+    def remember_continuation(self, brain, task, status, result=None):
+        # Text-only, session-bound, opt-in; no screenshots, raw action
+        # arguments, credentials, or permissions transferred to another task.
+        if (not self.owner or not self.memory or self.mode in ("guide", "dry-run")
+                or getattr(brain, "quick_read", False)
+                or getattr(brain, "continuation_epoch", None) != self._continuation_epoch
+                or getattr(brain, "continuation_mode", None) != self.mode):
+            self._continuation = None
+            return
+        user = task.id in self.user_tasks
+        old = getattr(brain, "continuation", None)
+        if old is not None and (old.mode != self.mode or (old.user != user and not user)):
+            old = None
+        root = old.root if old else continuation_clean(task.title, 16000)
+        findings = merge_findings(old.findings if old else (), getattr(brain, "said", ()),
+                                  getattr(result, "summary", ""))
+        self._continuation = Continuation(self.clock.now(), self.mode, user, root,
+                                          continuation_clean(task.title, 2000), status, findings)
 
     def turn_busy(self):
         """True while a planner task or a Live `act` owns the single turn, and
@@ -1634,7 +1687,7 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
-    def planning_brain(self, provider=None, decider=None, *, replay=False):
+    def planning_brain(self, provider=None, decider=None, *, replay=False, quick_read=False):
         """The brain for a planned task, or for a saved routine (`replay`:
         NoModel replays its steps, no planner). A scripted planner (fake:demo
         and friends) replays fixed clicks and keys without looking at the
@@ -1645,7 +1698,7 @@ class Session:
         model = NoModel() if replay else None
         if scripted(spec) and not self.scripted_ok(self.mode, model.name if model else spec):
             raise DryRunOnly()
-        return self.brain(provider, decider, planning=True, model=model)
+        return self.brain(provider, decider, planning=True, model=model, **({'quick_read': True} if quick_read else {}))
 
     async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, carry=None, typed=False):
         """user=True only for tasks the user started in the app (typed, spoken,
@@ -1725,13 +1778,29 @@ class Session:
         self.require_key(provider or self.cfg.provider)
         previous = self.mode
         self.mode = mode or self.mode
+        quick_read = (
+            self.owner and routine is None and key is None and carry is None and provider is None
+            and self.mode != "dry-run" and native_facts.current_view_query(text)
+        )
         try:
-            b = self.planning_brain(provider, decider, replay=routine is not None)
+            b = self.planning_brain(provider, decider, replay=routine is not None,
+                                    **({"quick_read": True} if quick_read else {}))
         except Exception:
             self.mode = previous
             raise
         if carry is not None:
             b.carry_sends(carry)
+        old = (self.continuation_for(text, user) if not quick_read and not routine
+               and key is None and carry is None and provider is None else None)
+        self._continuation = None  # each accepted task supersedes the last record
+        b.continuation_epoch = self._continuation_epoch
+        b.continuation_mode = self.mode
+        if old is not None:
+            b.continuation = old
+            hint = continuation_hint(old)
+            b.continuation_hint_text = hint
+            b.hints.append(hint)
+            b.private_hints.append(hint)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if user:
             self.user_tasks.add(t.id)
@@ -2040,7 +2109,7 @@ class Session:
         """`logged`: task_start is already in the run log (an instant open
         that goes on as a planner task, run_instant)."""
         candidate = None
-        receipt_mode = self.mode
+        receipt_mode = "quick-read" if getattr(b, "quick_read", False) else self.mode
         result = None
         try:
             if not logged:
@@ -2080,7 +2149,9 @@ class Session:
                     await self.front_after_open_only(b, result)
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
-            if b.cfg.guide:
+            if getattr(b, "quick_read", False):
+                pass  # the explicit visible answer belongs to this task only
+            elif b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
                 del self.guide_history[:-GUIDE_HISTORY]
@@ -2107,15 +2178,18 @@ class Session:
                 else:
                     log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
+            self.remember_continuation(b, t, result.status, result)
             self.save_receipt(t.id, result.status, b, result, "" if result.status in ("done", "asked") else message, receipt_mode)
         except TimeoutError:
             message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform))
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
+            self.remember_continuation(b, t, "timeout", result)
             self.save_receipt(t.id, "timeout", b, reason=message, mode=receipt_mode)
             await self.emit("error", code="timeout", message=message)
         except asyncio.CancelledError:
+            self.remember_continuation(b, t, "stopped", result)
             self.save_receipt(t.id, "stopped", b, reason="任务已取消或停止。", mode=receipt_mode)
             await self._cancelled_job(t)
             raise
@@ -2126,9 +2200,11 @@ class Session:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
             log(f"task {t.id} refused: {code}")
+            self.remember_continuation(b, t, "stopped", result)
             self.save_receipt(t.id, "stopped", b, reason=str(exc), mode=receipt_mode)
             await self.emit("error", code=code, message=str(exc))
         except Exception as exc:
+            self.remember_continuation(b, t, "error", result)
             self.save_receipt(t.id, "error", b, reason=error_text(exc), mode=receipt_mode)
             await self.task_crashed(t, exc)
         self.tasks.done(t.id)
@@ -2484,6 +2560,7 @@ class Session:
 
     def start_fact(self, text, fact, mode, decider, user, typed):
         """Same single-task lifecycle; no capture, act, or model on success."""
+        self._continuation = None
         self.mode = mode or self.mode
         t = self.tasks.add(text, activate=True)
         if user:
@@ -2530,6 +2607,8 @@ class Session:
                     await self.emit("error", code="local_read", message=reason[:300])
                 else:
                     b.typed_task = t.id in self.typed_tasks
+                    b.continuation_epoch = self._continuation_epoch
+                    b.continuation_mode = self.mode
                     if t.id in self.user_tasks and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
                         b.recording = Recording(t.title, self.target_app)
                     self.tasks.note("本机快速读取未取得可靠结果，已回退原始完整规划流程。", t.id)
@@ -2573,6 +2652,7 @@ class Session:
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
+        self._continuation = None
         self.mode = mode or self.mode
         t = self.tasks.add(text, activate=True)
         if user:
@@ -3227,6 +3307,8 @@ class Session:
             case "set_mode":
                 self.idle()
                 self.validate_mode(args["mode"])
+                if self.mode != args["mode"]:
+                    self.clear_continuation()
                 self.mode = args["mode"]
                 return dict(mode=self.mode)
             case "stop":
