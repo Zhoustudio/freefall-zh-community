@@ -35,7 +35,7 @@ class LauncherTests(unittest.TestCase):
         self.assertIn(' -I -B -X utf8 "%~dp0freefall-zh.py"', launch)
         self.assertNotIn("ExecutionPolicy", launch)
         self.assertNotIn("--yes", launch)
-        self.assertIn("3d8e58fe9de50db96f83176f8855cac56ed002b3a0c885660820832f03c96da9", preview)
+        self.assertIn("146223ce08cc334e49f388a767fa00d15088e561caff42fd3ade8ce24e6e2e19", preview)
         self.assertIn("Get-FileHash -Algorithm SHA256", preview)
         self.assertIn("-cne 'INSTALL'", preview)
 
