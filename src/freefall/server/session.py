@@ -14,7 +14,7 @@ from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 
-from .. import __version__, draw, instant
+from .. import __version__, draw, instant, native_facts
 from ..app_notes import AppNotes
 from ..audio import local_speech
 from ..audio.local_speech import LocalSpeechError, is_local, voice_stays_local
@@ -1688,6 +1688,15 @@ class Session:
                 not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
             ):
                 raise ValueError("share the routine's target app in an acting mode or dry-run")
+        # Community: a strict, local-owner, single-purpose read. Do not
+        # reinterpret queued/reactivated tasks, routines, explicit providers,
+        # or a planner carrying earlier sends. All still use upstream paths.
+        if (
+            self.owner and sys.platform == "darwin" and resolve_platform(self.platform) == "macos"
+            and routine is None and key is None and carry is None and provider is None
+            and (fact := native_facts.match(text)) is not None
+        ):
+            return self.start_fact(text, fact, mode, decider, user, typed)
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
@@ -2472,6 +2481,95 @@ class Session:
             self._named_event("windows", **seen)
             raise instant.TableChanged(intent.text)
         self._named_event("pressed", **seen)
+
+    def start_fact(self, text, fact, mode, decider, user, typed):
+        """Same single-task lifecycle; no capture, act, or model on success."""
+        self.mode = mode or self.mode
+        t = self.tasks.add(text, activate=True)
+        if user:
+            self.user_tasks.add(t.id)
+        if typed:
+            self.typed_tasks.add(t.id)
+        self.stopped.discard(t.id)
+        self.asked.discard(t.id)
+        self.task_receipts.pop(t.id, None)
+        self.current = t.id
+        self.job = asyncio.create_task(self.run_fact(t, fact, decider))
+        return self.describe(t)
+
+    async def run_fact(self, t, fact, decider):
+        from ..brain import RunResult
+
+        handoff = None
+        status = "stopped"
+        try:
+            self._log_task_start(t.id, instant="local-read")
+            await self.publish_tasks()
+            if self.stopping or self.closing or self.guard_tripped():
+                raise ValueError("capture stopped")
+            try:
+                async with asyncio.timeout(2.5):
+                    answer, source = await asyncio.to_thread(native_facts.read, fact)
+                if not isinstance(answer, str) or not answer.strip() or not isinstance(source, str) or not source.strip():
+                    raise ValueError("incomplete local observation")
+            except Exception:
+                # No input has been dispatched. Fall back once, on the same id
+                # and through the full upstream provider/mode/guard checks.
+                try:
+                    if self.stopping or self.closing or self.guard_tripped():
+                        raise ValueError("capture stopped")
+                    self.validate_mode(self.mode)
+                    self.require_key(self.cfg.provider)
+                    b = self.planning_brain(decider=decider)
+                except Exception as exc:
+                    reason = "本机接口未返回可靠数据，原始方式也无法启动：" + error_text(exc)
+                    status = "error"
+                    self.stopped.add(t.id)
+                    self.tasks.note(reason, t.id)
+                    self.save_receipt(t.id, "error", reason=reason, mode="local-read")
+                    await self.emit("error", code="local_read", message=reason[:300])
+                else:
+                    b.typed_task = t.id in self.typed_tasks
+                    if t.id in self.user_tasks and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
+                        b.recording = Recording(t.title, self.target_app)
+                    self.tasks.note("本机快速读取未取得可靠结果，已回退原始完整规划流程。", t.id)
+                    handoff = b
+                    status = "planner"
+            else:
+                if self.stopping or self.closing or self.guard_tripped():
+                    raise ValueError("capture stopped")
+                result = RunResult("done", summary=f"{answer}\n来源：{source}")
+                self.tasks.note(result.summary, t.id)
+                if self.mode == "guide":
+                    self.guide_history.append((t.title[:300], result.summary[:600]))
+                    del self.guide_history[:-GUIDE_HISTORY]
+                else:
+                    self.remember(t, result.summary)
+                self.save_receipt(t.id, "done", result=result, mode="local-read")
+                # The 0.4 answer card displays text; no speech playback.
+                await self.emit("say", text=result.summary)
+                status = "done"
+        except asyncio.CancelledError:
+            self.save_receipt(t.id, "stopped", reason="本机查询已取消。", mode="local-read")
+            await self._cancelled_job(t)
+            raise
+        except Exception as exc:
+            status = "error"
+            self.save_receipt(t.id, "error", reason=error_text(exc), mode="local-read")
+            await self.task_crashed(t, exc)
+        finally:
+            if self.telemetry:
+                self._log_instant("local-read", status, ())
+        if handoff is not None:
+            # plan() owns every later terminal and cancellation receipt.
+            await self.plan(handoff, t, logged=True)
+            return
+        if self.list is not None and any(e[0] == t.id for e in self.list[1]):
+            self.ends[t.id] = "stopped" if t.id in self.stopped else "done"
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
