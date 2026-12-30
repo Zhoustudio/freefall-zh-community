@@ -62,6 +62,8 @@ public struct Shortcut: Codable, Equatable, Hashable, Sendable {
     /// shortcut where macOS holds ⌃Space for input sources), not ⌃⌥ (the
     /// VoiceOver keys), and none of macOS's own Space shortcuts.
     public static let defaultOpen = Shortcut(keyCode: 49, modifiers: [.shift, .cmd])
+    /// Show ready after a fully acknowledged stop; never restarts a task.
+    public static let defaultReady = Shortcut(keyCode: 15, modifiers: [.control, .shift, .cmd])
 
     public var carbonModifiers: UInt32 { modifiers.reduce(0) { $0 | $1.carbon } }
 

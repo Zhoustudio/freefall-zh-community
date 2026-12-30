@@ -11,6 +11,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
     /// Opens the command box from any app (default ⇧⌘Space; nil = none). It
     /// is how the box opens when the menu-bar icon hides behind the notch.
     public var open: Shortcut? = Shortcut.defaultOpen
+    public var ready: Shortcut? = Shortcut.defaultReady
     /// Core Audio device UID of the chosen microphone; nil = system default.
     public var microphoneUID: String?
     /// Remember recent tasks and stated preferences (~/.freefall/memory.json).
@@ -41,6 +42,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
             if SystemShortcuts.holds(s.talk, symbolicHotKeys: symbolicHotKeys, keyboardSources: keyboardSources) {
                 s.talk = SystemShortcuts.fallbackTalk
                 if s.stop == s.talk { s.stop = nil }
+                if s.ready == s.talk { s.ready = nil }
             }
             return (s, false)
         }
@@ -49,6 +51,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         else { return (s, false) }
         s.talk = SystemShortcuts.fallbackTalk
         if s.stop == s.talk { s.stop = nil }
+        if s.ready == s.talk { s.ready = nil }
         s.save(to: d)
         d.set(true, forKey: talkMovedKey)
         return (s, true)
@@ -58,7 +61,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         if let data = try? JSONEncoder().encode(self) { d.set(data, forKey: Self.defaultsKey) }
     }
 
-    enum CodingKeys: String, CodingKey { case talk, stop, open, microphoneUID, memoryEnabled }
+    enum CodingKeys: String, CodingKey { case talk, stop, open, ready, microphoneUID, memoryEnabled }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -67,18 +70,21 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         // Settings saved before the open shortcut existed get the default;
         // an explicit "none" (null) stays none.
         open = c.contains(.open) ? (try? c.decodeIfPresent(Shortcut.self, forKey: .open)) ?? nil : Shortcut.defaultOpen
+        ready = c.contains(.ready) ? (try? c.decodeIfPresent(Shortcut.self, forKey: .ready)) ?? nil : .defaultReady
         microphoneUID = try? c.decodeIfPresent(String.self, forKey: .microphoneUID)
         memoryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .memoryEnabled)) ?? true
         // A saved shortcut that became unsafe (rules tightened) falls back.
         if !ShortcutRules.allowed(talk) { talk = Shortcut.defaultTalk }
         if let s = stop, !ShortcutRules.allowed(s, other: talk) { stop = nil }
         if let o = open, !ShortcutRules.allowed(o, others: [talk, stop].compactMap { $0 }) { open = nil }
+        if let r = ready, !ShortcutRules.allowed(r, others: [talk, stop, open].compactMap { $0 }) { ready = nil }
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(talk, forKey: .talk)
         try c.encodeIfPresent(stop, forKey: .stop)
+        try c.encode(ready, forKey: .ready)
         try c.encode(open, forKey: .open)  // null when turned off, so it is not reset to the default
         try c.encodeIfPresent(microphoneUID, forKey: .microphoneUID)
         try c.encode(memoryEnabled, forKey: .memoryEnabled)

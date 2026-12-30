@@ -452,7 +452,7 @@ final class AppState: ObservableObject {
             if companion.talk != oldValue.talk {
                 defaults.set(true, forKey: CompanionSettings.talkMovedKey)
             }
-            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open {
+            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open || companion.ready != oldValue.ready {
                 shortcutsChanged?()
             }
             if companion.memoryEnabled != oldValue.memoryEnabled { sendMemory() }
@@ -1724,6 +1724,12 @@ final class AppState: ObservableObject {
             : .failed(t.notes?.last ?? "The dry run stopped before it finished.")
         forcedMode = nil
         connect()
+    }
+
+    func readyAfterStop() {
+        guard status == .connected, !listening, !live, pendingText.isEmpty,
+              TaskBook.activeIndex(session: brainSession, in: tasks) == nil else { return }
+        _ = session?.readyAfterStop()
     }
 
     func stop() {

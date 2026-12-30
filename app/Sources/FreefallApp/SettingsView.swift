@@ -332,13 +332,13 @@ struct SettingsView: View {
         Form {
             Section(header: FormHeader("Keys")) {
                 LabeledContent("Push to talk (hold)") {
-                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
+                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open, state.companion.ready],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
                     }
                 }
                 LabeledContent("Open the command box") {
-                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop],
+                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop, state.companion.ready],
                                      clearable: true) { s in
                         state.companion.open = s
                     }
@@ -346,11 +346,17 @@ struct SettingsView: View {
                 if let note = state.openShortcutNote { Text(L(note)).font(T.callout).foregroundStyle(P.cutaway) }
                 LabeledContent("Stop everything") { Keycap(text: "Esc Esc") }
                 LabeledContent("Also stop with") {
-                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open],
+                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open, state.companion.ready],
                                      clearable: true) { s in
                         state.companion.stop = s
                     }
                 }
+                LabeledContent("Return to ready after Stop") {
+                    ShortcutRecorder(current: state.companion.ready, others: [state.companion.talk, state.companion.stop, state.companion.open],
+                                     clearable: true) { s in state.companion.ready = s }
+                }
+                Text("Restores ready only after a stopped task is acknowledged; never restarts the old task.")
+                    .font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Confirm / cancel") { HStack { Keycap(text: "Return"); Keycap(text: "Esc") } }
                 if let note = state.shortcutNote { Text(L(note)).font(T.callout).foregroundStyle(P.cutaway) }
                 Text("Esc twice always stops everything and cannot be changed. Shortcuts macOS already uses (Spotlight, screenshots, app switching and others) are refused.")

@@ -140,6 +140,10 @@ public final class ClientSession {
     public private(set) var sessionID: String?
     public private(set) var busy = false
     public private(set) var stopped = false
+    private var stopAcknowledged = false
+    private var readyPending = false
+    private var seenTaskIDs = Set<String>()
+    private var tasksBeforeReady = Set<String>()
     /// `close()` ran. Unlike `stopped`, which the user's Stop and Escape set
     /// too, it never clears.
     private(set) var closed = false
@@ -493,6 +497,8 @@ public final class ClientSession {
     }
 
     public func close() {
+        readyPending = false
+        stopAcknowledged = false
         stopped = true
         closed = true
         connection.onEvent = nil
@@ -872,8 +878,24 @@ public final class ClientSession {
     }
 
     public func resumeInput() {
+        guard !closed, !sharingStoppedByUser else { return }
+        readyPending = false
+        stopAcknowledged = false
         stopped = false
         tap?.resetKillSwitch()
+    }
+
+    /// UI-only Ready after the brain acknowledged Stop and finished its
+    /// active task. Input stays fenced until an explicit new request.
+    @discardableResult
+    public func readyAfterStop() -> Bool {
+        guard stopped, stopAcknowledged, !readyPending, mayTalk,
+              !closed, !sharingStoppedByUser, !planning, !busy, !takeoverPending,
+              activeTaskID == nil, live == nil, !inputUnfinished, simulation.held.isEmpty else { return false }
+        tasksBeforeReady = seenTaskIDs
+        readyPending = true
+        overlay?.model.set(state: .idle, text: L("Ready"))
+        return true
     }
 
     /// `replay: true` (History's replay) asks the brain to start it as a
@@ -1005,8 +1027,8 @@ public final class ClientSession {
     /// Start the always-on live session (voice + screen). Audio then goes to
     /// the live model continuously via `sendAudio`; no `endAudio` needed.
     public func startLive(provider: String? = nil) {
-        stopped = false
-        tap?.resetKillSwitch()
+        guard !closed, !sharingStoppedByUser else { return }
+        resumeInput()
         send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive))
     }
 
@@ -1845,6 +1867,9 @@ public final class ClientSession {
             if let c = try? env.payload(SessionCreated.self), created(c) {
                 sessionID = c.session
                 seenCmds.reset()  // a new session numbers its commands from 1 again
+                seenTaskIDs.removeAll()
+                readyPending = false
+                stopAcknowledged = false
                 events.connected(c)
             }
         case EventType.labelUpdated:
@@ -1852,6 +1877,7 @@ public final class ClientSession {
                 // The first response can take seconds. A confirmation
                 // is waiting for the user to click or type.
                 planning = l.label == "Thinking" || l.label == "Working"
+                if stopped, l.label == "Paused" { stopAcknowledged = true }
                 if l.label == "Paused" || l.label == "Listening" {
                     takeoverPending = false
                     halt(nack: nil)
@@ -1899,6 +1925,18 @@ public final class ClientSession {
             }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
+                seenTaskIDs.insert(t.task_id)
+                // Only the verified local brain can announce a new task after
+                // Ready (including an authenticated Rex MCP call). A previously
+                // seen active or queued id cannot lift the stop fence.
+                if t.state == "active", readyPending {
+                    if !tasksBeforeReady.contains(t.task_id), config.ownerToken != nil, brainVerified, expectedBrainProof != nil,
+                       activeTaskID == nil, !closed, !sharingStoppedByUser, !inputUnfinished {
+                        resumeInput()
+                    } else {
+                        readyPending = false
+                    }
+                }
                 let next = Self.linkBrowserOwner(tracked: openedForTask, id: t.task_id, state: t.state)
                 openedForTask = next.owner
                 if next.forget { work.async { [executor] in executor.openedApp = nil } }
@@ -2598,6 +2636,8 @@ public final class ClientSession {
     /// screen. The brain answers the nack with "Paused", or with nothing when
     /// a touch already paused the task, so the client says it.
     public func userStop() {
+        readyPending = false
+        stopAcknowledged = false
         halt(nack: .escape)
         stopped = true
         overlay?.model.set(state: .paused, text: Self.stoppedLabel)

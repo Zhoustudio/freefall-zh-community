@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
+    var readyHotkey: Hotkey?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
     var commandPanel: NSPanel?
     /// Notes each app other than Freefall that becomes active (AppState.appActivated).
@@ -324,6 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         hotkey = nil
         stopHotkey = nil
         openHotkey = nil
+        readyHotkey = nil
         var taken: [String] = []
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
@@ -350,6 +352,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 openProblem = CommandBox.openShortcutProblem(open: open, talk: c.talk, stop: c.stop,
                                                              systemHeld: false, registered: false)
             }
+        }
+        if let ready = c.ready {
+            if ShortcutRules.allowed(ready, others: [c.talk, c.stop, c.open].compactMap { $0 }), !systemHolds(ready) {
+                let r = Hotkey(id: 4, keyCode: UInt32(ready.keyCode), modifiers: ready.carbonModifiers,
+                               down: { [weak self] in self?.state.readyAfterStop() }, up: {})
+                if r.registered { readyHotkey = r } else { taken.append(ready.display) }
+            } else { taken.append(ready.display) }
         }
         state.openShortcutNote = openProblem
         let held = systemHolds(talk)
