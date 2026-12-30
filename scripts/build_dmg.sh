@@ -78,6 +78,12 @@ step "Bundled brain (pinned runtime and dependencies)"
 "$HOST_PY" "$HELPER" stage --app "$APP" --cache "$WORK/cache"
 
 step "Signature"
+# Finder may add its display metadata to the newly generated staging bundle.
+# Remove only FinderInfo on this build output, not quarantine or other trust
+# metadata. The hardened-runtime signature and strict validation stay required.
+if xattr -p com.apple.FinderInfo "$APP" >/dev/null 2>&1; then
+  xattr -d com.apple.FinderInfo "$APP"
+fi
 "$HOST_PY" "$HELPER" sign --app "$APP" --identity "$IDENTITY" --work "$WORK"
 
 # Every build, not only with --check: a DMG never ships with this machine's paths.
