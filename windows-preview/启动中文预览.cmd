@@ -1,5 +1,5 @@
 @echo off
-rem For the official v0.3.0 MSI (offline-only preview), not a binary replacement.
+rem For the official v0.3.2 MSI (offline-only preview), not a binary replacement.
 setlocal EnableExtensions DisableDelayedExpansion
 set "ERRORLEVEL="
 chcp 65001 >nul
@@ -10,6 +10,6 @@ set "CODE=%errorlevel%"
 if not "%CODE%"=="0" pause
 exit /b %CODE%
 :missing
-echo Install official Freefall v0.3.0 x64 MSI first using the verified SHA256.
+echo Install official Freefall v0.3.2 x64 MSI first using the verified SHA256.
 pause
 exit /b 1

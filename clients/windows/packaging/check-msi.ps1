@@ -5,6 +5,7 @@
 .DESCRIPTION
   For a throwaway Windows machine (the msi CI job), run as administrator. It
   installs the MSI silently and checks:
+  - optional verified previous community MSI is upgraded in place;
   - Apps and features lists Freefall ZH Community (its independent uninstall entry, with
     its version and the uninstall command);
   - the Start menu entry "Freefall ZH Community" points at freefall.cmd in the install folder;
@@ -22,7 +23,9 @@
 param(
   [Parameter(Mandatory = $true)] [string] $Msi,
   # Default: the version in the file name build-msi.ps1 gives it.
-  [string] $Version = ""
+  [string] $Version = "",
+  [string] $PreviousMsi = "",
+  [string] $PreviousVersion = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -54,12 +57,26 @@ function Invoke-Msiexec([string[]] $Arguments) {
 
 if (Get-AppsEntry) { throw "Freefall ZH Community is already installed on this machine; this check needs a clean one" }
 
+if ($PreviousMsi) {
+  # Only used on a clean CI runner with the verified former community package.
+  # No old binary is launched. Its existing product should be upgraded in place.
+  if (-not $PreviousVersion -or ([version] $PreviousVersion) -ge ([version] $Version)) {
+    throw "PreviousVersion must be older than candidate"
+  }
+  $PreviousMsi = (Resolve-Path -LiteralPath $PreviousMsi).Path
+  Write-Host "install previous community version for upgrade check"
+  Invoke-Msiexec @("/i", "`"$PreviousMsi`"", "/qn", "/norestart", "/l*v", "`"$(Join-Path $Logs 'install-previous.log')`"")
+  $OldEntry = @(Get-AppsEntry)
+  if ($OldEntry.Count -ne 1 -or $OldEntry[0].DisplayVersion -ne $PreviousVersion) { throw "previous community version not installed" }
+  $OldProductKey = $OldEntry[0].PSChildName
+}
 Write-Host "install"
 Invoke-Msiexec @("/i", "`"$Msi`"", "/qn", "/norestart", "/l*v", "`"$(Join-Path $Logs 'install.log')`"")
 
 $Entry = @(Get-AppsEntry)
 if ($Entry.Count -ne 1) { throw "Apps and features: expected one Freefall entry, found $($Entry.Count)" }
 $Entry = $Entry[0]
+if ($PreviousMsi -and $Entry.PSChildName -eq $OldProductKey) { throw "major upgrade did not replace the old product" }
 if ($Entry.DisplayVersion -ne $Version) { throw "Apps and features: version $($Entry.DisplayVersion), expected $Version" }
 if ($Entry.Publisher -ne "Zhoustudio Community") { throw "Apps and features: publisher '$($Entry.Publisher)'" }
 if (-not ($Entry.UninstallString -match "MsiExec\.exe")) { throw "Apps and features: no uninstall command ($($Entry.UninstallString))" }
@@ -126,3 +143,4 @@ if (Test-Path -LiteralPath $Shortcut) { throw "the Start menu entry is still the
 if (Test-Path -LiteralPath $InstallDir) { throw "$InstallDir is still there after uninstall" }
 if ((Get-MachinePathEntries) -contains $BinDir) { throw "community bin is still on machine PATH after uninstall" }
 Write-Host "install check: PASS"
+if ($PreviousMsi) { Write-Host "community upgrade check: PASS" }

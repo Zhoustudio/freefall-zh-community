@@ -351,3 +351,23 @@ def test_the_lock_tool_reads_and_writes_utf8():
     assert len(calls) >= 8
     for call in calls:
         assert 'encoding="utf-8"' in call, call
+
+
+def test_community_workflow_requires_fresh_install_and_upgrade():
+    workflow = (ROOT / ".github/workflows/windows-community-candidate.yml").read_text(encoding="utf-8")
+    assert "cargo test --locked --manifest-path clients/Cargo.toml -p freefall-client-core --test session_fake" in workflow
+    assert "clients/windows/packaging/check-msi.ps1 -Msi $msi -Version 0.3.2" in workflow
+    assert "-PreviousMsi $previous -PreviousVersion 0.3.1" in workflow
+    assert "3cd431822fa4a2ee7295f67bccddf42d56059d003dfadea1e72f6f9d4a9cb998" in workflow
+    assert workflow.index("Previous community MSI checksum mismatch") < workflow.index("-PreviousMsi $previous")
+    assert workflow.index("-PreviousMsi $previous") < workflow.index("actions/upload-artifact")
+    assert "contents: read" in workflow
+    assert "major upgrade did not replace the old product" in CHECK
+    assert "community upgrade check: PASS" in CHECK
+
+
+def test_community_official_offline_helper_is_pinned_to_security_release():
+    helper = (ROOT / "windows-preview/Install-OfficialPreview.ps1").read_text(encoding="utf-8")
+    assert "/v0.3.2/Freefall-windows-x64.msi" in helper
+    assert "146223ce08cc334e49f388a767fa00d15088e561caff42fd3ade8ce24e6e2e19" in helper
+    assert "Freefall-0.3.2-windows-x64.msi" in helper
